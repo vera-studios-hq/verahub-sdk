@@ -5,7 +5,8 @@ on:
   push:
     branches: [main]
   schedule:
-    # Daily, so a change of the deployments' API shows up without a change here.
+    # Daily, so a change of the deployments' API shows up without a change here. Only the tests
+    # against the deployments run then: every other job's result depends on this repository alone.
     - cron: "17 5 * * *"
   workflow_dispatch:
 
@@ -19,6 +20,7 @@ concurrency:
 jobs:
   repository:
     name: Fixtures and scripts
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,6 +29,7 @@ jobs:
 
   linux:
     name: Swift ${{ matrix.swift }} on Linux
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -47,6 +50,7 @@ jobs:
 
   apple:
     name: iOS and macOS
+    if: github.event_name != 'schedule'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
