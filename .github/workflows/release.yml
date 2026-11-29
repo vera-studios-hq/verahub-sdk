@@ -25,19 +25,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The release app is the only actor the tag rulesets let create a tag; its token is
-      # limited to this repository's contents and lasts an hour.
-      - name: Get the release app's token
-        id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The tag push below uses this token.
-          token: ${{ steps.app.outputs.token }}
+          persist-credentials: false
       - name: Check the version and write the notes
         env:
           VERSION: ${{ inputs.version }}
@@ -89,27 +79,39 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Every page of the commit's check runs, not only the first.
-          conclusions="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
-            --jq '.check_runs[] | select(.name != "release") | .conclusion // "pending"')"
-          if [[ -z "$conclusions" ]]; then
-            state=none
-          elif grep -qvxE 'success|skipped' <<<"$conclusions"; then
-            state=failure
-          else
-            state=success
-          fi
+          # The newest run of CI's `required` job, which needs every other job, as `main` requires.
+          state="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=required&filter=latest" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions")] | first | .conclusion // "none"')"
           [[ "$state" == "success" ]] || { echo "::error::CI has not passed on $GITHUB_SHA ($state)"; exit 1; }
-      - name: Tag as the release app
+      # A draft creates no tag, so a run that fails before the tag leaves only a draft to delete.
+      - name: Draft the release
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          git tag "$VERSION" "$GITHUB_SHA"
-          git push origin "refs/tags/$VERSION"
+          # A draft of this version that a failed run left is replaced; no tag exists yet.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft and .tag_name == \"$VERSION\") | .id" |
+            while read -r id; do gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md
+      # The release app is the only actor the tag rulesets let create a tag. Its token is limited
+      # to this repository's contents, lasts an hour, and is used by the next step only.
+      - name: Get the release app's token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Tag as the release app
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA" --jq .ref
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        # --verify-tag: the release only names the tag pushed above and never creates one.
-        run: gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file notes.md
+        # --verify-tag: publishing only names the tag made above and never creates one.
+        run: gh release edit "$VERSION" --draft=false --verify-tag

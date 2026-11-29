@@ -133,17 +133,26 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 ## What the repository enforces
 
 - `main` takes changes only through pull requests whose `required` check passed (the CI job that
-  needs every other job); no one pushes to it directly, force-pushes, or deletes it.
-- The Release workflow's job runs in the `release` environment. Each run waits for an operator's
-  approval; agents never approve one. The environment accepts runs on `main` only, so a branch
-  with its own copy of the workflow cannot release.
+  needs every other job); no one pushes to it directly, force-pushes, or deletes it. That a
+  change was reviewed is a convention (agent reviews, `AGENTS.md`), not enforced: a pull request
+  needs no approval.
+- The Release workflow's job runs in the `release` environment. Each run waits for the
+  operator's approval, and the environment accepts runs on `main` only, so a branch with its own
+  copy of the workflow cannot release. It releases only a commit whose newest `required` check
+  passed.
 - Tags: only the GitHub App `verahub-sdk-release` (installed on this repository only, with
-  contents write) may create one, with a token the Release workflow gets from the environment's
-  `RELEASE_APP_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret; no one may move or delete one.
-  Releases are immutable: a published release's tag and assets never change, and a version once
-  released is never released again, also after deleting it.
-- A run that pushed the tag but failed to publish the release cannot run again for that version,
-  because the tag exists and stays: the operator publishes it with
-  `gh release create <version> --verify-tag --notes-file <notes>`.
-- Repository administrators can still change these settings; a change of them is shown to the
-  operator before it is made.
+  contents write) may create one. The Release workflow gets its token from the environment's
+  `RELEASE_APP_CLIENT_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret, just before it tags. No
+  one may move or delete a tag. Releases are immutable: a published release's tag and assets
+  never change, and a version once released is never released again, also after deleting it.
+- A run drafts the release, tags, then publishes the draft. A run that failed before the tag
+  leaves a draft to delete; one that failed after it leaves a tag that stays and a draft the
+  operator publishes (`gh release edit <version> --draft=false --verify-tag`).
+- Not enforced:
+  - Agents work with the operator's GitHub account, which is the release reviewer and an
+    administrator, so nothing technical stops an agent from approving a release run: agents
+    never approve one.
+  - Administrators can change these settings; a change is shown to the operator before it is
+    made.
+- Every secret of an environment reaches every job in it. A job that runs build code (Gradle,
+  npm) never uses `release`, so the app key cannot leak through a build dependency.
