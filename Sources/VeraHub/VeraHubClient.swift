@@ -239,7 +239,8 @@ public final class VeraHubClient: Sendable {
 
   /// Sends the queued views when the app went to the background, in the time the system grants
   /// for it, and gives that time back when the send is over or cut it off when the time runs out.
-  /// Without views to send it asks for no time.
+  /// Without views to send it asks for no time, and still sends what else is pending, such as an
+  /// unsent consent.
   func wentToBackground() {
     // A signed-out client ends its pipeline in a task; this holds from the call on.
     guard !session.isEnded else { return }
@@ -248,7 +249,11 @@ public final class VeraHubClient: Sendable {
         await pipeline.flush()
         return
       }
-      guard await pipeline.hasViewsToSend(), !session.isEnded else { return }
+      guard await pipeline.hasViewsToSend() else {
+        await pipeline.flush()
+        return
+      }
+      guard !session.isEnded else { return }
       // The send starts once the time is asked for, unless the time ran out or was refused
       // already, and either cancels it: its views stay queued without counting a failure, where
       // a request iOS suspends would fail when the app returns.

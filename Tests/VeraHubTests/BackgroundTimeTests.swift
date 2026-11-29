@@ -144,6 +144,30 @@ final class Latch: @unchecked Sendable {
     #expect(time.claims == 0)
   }
 
+  @Test func withoutViewsAPausedConsentIsStillSentAtTheTransitionAndNoTimeIsAskedFor()
+    async throws
+  {
+    let api = FakeAPI()
+    let consentFails = Locked(true)
+    api.on("PUT", "/v1/me/consent") { _ in
+      consentFails.withLock { $0 }
+        ? .problem("rate-limited", headers: ["Retry-After": "12"])
+        : .ok("responses/replaceConsent.200")
+    }
+    let time = FakeBackgroundTime()
+    let harness = ViewHarness(api: api, backgroundTime: time)
+    await eventually("the first consent") { api.received("PUT", "/v1/me/consent").count == 1 }
+    // The pause is over, and the next periodic send is not due yet.
+    await harness.pass(13)
+    #expect(api.received("PUT", "/v1/me/consent").count == 1)
+    consentFails.withLock { $0 = false }
+
+    harness.client.wentToBackground()
+
+    await eventually("the consent sent") { api.received("PUT", "/v1/me/consent").count == 2 }
+    #expect(time.claims == 0)
+  }
+
   @Test func noTimeIsAskedForWithoutAnalyticsConsent() async throws {
     let time = FakeBackgroundTime()
     let harness = ViewHarness(backgroundTime: time)
