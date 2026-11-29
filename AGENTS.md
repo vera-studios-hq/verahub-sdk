@@ -8,8 +8,9 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   Package Manager reads the manifest there. The Kotlin SDK goes to `kotlin/` and the TypeScript
   SDK to `js/`, each ported from the Swift SDK against the same fixtures.
 - `spec/publisher.json`: the publisher spec the SDKs are built against, copied from a
-  deployment's public URL. `spec/source.json` names the VeraHub commit it came from; each release
-  names it in its notes.
+  deployment's public URL. `spec/source.json` names the VeraHub commit it came from, for
+  maintainers only: publishers cannot open VeraHub's repository, so release notes link
+  `spec/publisher.json` at the release's tag.
 - `fixtures/`: JSON taken from the spec's examples, which every SDK must parse: `responses/`
   (`<operationId>.<status>.json`), `requests/` (`<operationId>.json`), and `problems/`
   (`<code>.json`). Never edit them by hand.
@@ -93,5 +94,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   Swift 6.4.2 on Linux, and by CI with Xcode on every run.
 - A Swift release: set `VeraHubClient.sdkVersion`, add the version's section to `CHANGELOG.md`,
   merge, then run the Release workflow on `main` with the version. It checks both, that the tag
-  is new, and that CI passed on the commit, tags it, and publishes the release with notes naming
-  the spec's commit.
+  is new, and that CI passed on the commit, tags it, and publishes the release with notes linking
+  the spec at the tag.
+- The version's section of `CHANGELOG.md` becomes its release notes, with wrapped lines joined. It
+  is written for publishers and never refers to VeraHub's repository (an issue, a pull request, a
+  commit); the Release workflow refuses notes that do. Code in it is fenced.

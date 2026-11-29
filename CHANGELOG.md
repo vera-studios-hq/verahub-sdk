@@ -1,7 +1,7 @@
 # Changelog
 
-Each version names the publisher spec it was built against: the VeraHub commit in
-`spec/source.json`.
+Each version was built against the publisher API specification in `spec/publisher.json` at its
+tag; its release notes link it.
 
 ## 0.1.0
 
