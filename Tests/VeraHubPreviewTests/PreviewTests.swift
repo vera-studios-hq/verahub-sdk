@@ -47,6 +47,58 @@ import VeraHubPreview
     #expect(try await client.reveal(offer.benefits[0]) == .unavailable(.soldOut))
   }
 
+  @Test func revealCanBeRateLimited() async throws {
+    let client = VeraHubPreview(reveal: .rateLimited(retryAfter: 42), latency: 0).client
+    let offer = try #require(try await client.offers().loadNext().first)
+    do {
+      let result = try await client.reveal(offer.benefits[1])
+      Issue.record("Expected rateLimited, got \(result)")
+    } catch let error as VeraHubError {
+      #expect(error.kind == .rateLimited)
+      #expect(error.status == 429)
+      #expect(error.problemCode == "rate-limited")
+      #expect(error.retryAfter == 42)
+    }
+    #expect(try await client.holdings().loadNext().count == 1)
+  }
+
+  @Test func aShortRateLimitIsWaitedOutBeforeTheRevealThrows() async throws {
+    let clock = RunawayClock()
+    let client = VeraHubPreview(
+      userId: "preview-user", consent: Consent(analytics: true, personalisation: true),
+      reveal: .rateLimited(retryAfter: 2.5), latency: 0, clock: clock
+    ).client
+    let offer = try #require(try await client.offers().loadNext().first)
+    do {
+      let result = try await client.reveal(offer.benefits[1])
+      Issue.record("Expected rateLimited, got \(result)")
+    } catch let error as VeraHubError {
+      #expect(error.kind == .rateLimited)
+      #expect(error.retryAfter == 3)
+    }
+    #expect(clock.waits.filter { $0 == 3 }.count == 2)
+  }
+
+  @Test(arguments: [
+    (Double.nan, 1.0), (-.infinity, 1), (-5, 1), (0, 1), (.infinity, 86_400), (1e300, 86_400),
+  ])
+  func anOutOfRangeRetryAfterIsKeptInTheAPIsRange(retryAfter: Double, expected: Double)
+    async throws
+  {
+    let client = VeraHubPreview(
+      userId: "preview-user", consent: Consent(analytics: true, personalisation: true),
+      reveal: .rateLimited(retryAfter: retryAfter), latency: 0, clock: RunawayClock()
+    ).client
+    let offer = try #require(try await client.offers().loadNext().first)
+    do {
+      let result = try await client.reveal(offer.benefits[1])
+      Issue.record("Expected rateLimited, got \(result)")
+    } catch let error as VeraHubError {
+      #expect(error.kind == .rateLimited)
+      #expect(error.retryAfter == expected)
+    }
+  }
+
   @Test func anUnknownOfferIsNotFound() async throws {
     let client = VeraHubPreview(latency: 0).client
     do {
@@ -74,6 +126,13 @@ import VeraHubPreview
 private final class RunawayClock: SDKClock, @unchecked Sendable {
   private let lock = NSLock()
   private var offset = 0.0
+  private var recorded: [Double] = []
+
+  var waits: [Double] {
+    lock.lock()
+    defer { lock.unlock() }
+    return recorded
+  }
 
   func now() -> Date {
     lock.lock()
@@ -85,6 +144,7 @@ private final class RunawayClock: SDKClock, @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     offset += seconds
+    recorded.append(seconds)
   }
 
   func sleep(seconds: Double) async throws {

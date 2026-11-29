@@ -37,12 +37,17 @@ final class PreviewServer: Transport, @unchecked Sendable {
     let (status, answer) = lock.locked {
       route(request.httpMethod ?? "GET", Array(path.dropFirst(2)), query: query, body: body)
     }
+    var headers = [
+      "Content-Type": status < 400 ? "application/json" : "application/problem+json",
+      "X-Request-Id": "preview-\(UUID().uuidString.prefix(8).lowercased())",
+    ]
+    if status == 429, case .rateLimited(let retryAfter) = reveal {
+      // As a deployment sends it: whole seconds, at least 1; at most the day the client takes.
+      let seconds = retryAfter.isNaN ? 1 : min(max(1, retryAfter), 86_400)
+      headers["Retry-After"] = String(Int(seconds.rounded(.up)))
+    }
     let response = HTTPURLResponse(
-      url: url, statusCode: status, httpVersion: "HTTP/1.1",
-      headerFields: [
-        "Content-Type": status < 400 ? "application/json" : "application/problem+json",
-        "X-Request-Id": "preview-\(UUID().uuidString.prefix(8).lowercased())",
-      ])!
+      url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
     let data = try answer.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
     return (data, response)
   }
@@ -139,6 +144,8 @@ final class PreviewServer: Transport, @unchecked Sendable {
       case .notAvailable, .other: code = "not-available"
       }
       return Self.problem(code)
+    case .rateLimited:
+      return Self.problem("rate-limited")
     case .succeed:
       break
     }
