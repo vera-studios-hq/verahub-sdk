@@ -1,3 +1,6 @@
+# The check `main` requires is the `required` job: it always reports, and fails unless every job
+# it needs succeeded or was skipped by design. No path filters (they would leave it pending).
+# Every new job goes into its `needs`: `main` requires `required` only.
 name: CI
 
 on:
@@ -145,3 +148,22 @@ jobs:
             exit 1
           fi
           kotlin/gradlew -p kotlin :verahub-android:testDebugUnitTest --tests 'io.verahub.sdk.DeploymentTest'
+
+  required:
+    name: required
+    if: always()
+    needs: [repository, linux, apple, kotlin, deployment, kotlin-deployment]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Every needed job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::A required job ended with: $result"; exit 1 ;;
+            esac
+          done
