@@ -78,6 +78,11 @@ struct OfferList: View {
 `onAppear` stands in for your own visibility detection here: report an offer visible when at
 least half of it is on screen, and hidden when less than half is.
 
+Reveals answer as on a deployment. The sample user holds the first coupon of the sample offer,
+and a new code for it comes later: revealing it answers `.cooldown` with the held code. The
+second coupon gives a new code, which is the user's for good: revealing it again answers
+`.alreadyHeld`.
+
 To see your other states, pass options: `VeraHubPreview(reveal: .unavailable(.soldOut))` answers
 every reveal as unavailable, `VeraHubPreview(reveal: .rateLimited(retryAfter: 30))` refuses every
 reveal as too many in a short time ([Errors](#errors)), and `latency` sets the seconds each answer

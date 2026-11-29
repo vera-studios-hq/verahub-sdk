@@ -41,6 +41,32 @@ import VeraHubPreview
     #expect(try await client.offerDetail(for: offer).holdings.count == 2)
   }
 
+  @Test func aHeldBenefitWithANextRevealAheadAnswersCooldownWithTheHeldCode() async throws {
+    let client = VeraHubPreview(latency: 0).client
+    let offer = try #require(try await client.offers().loadNext().first)
+    let held = try #require(try await client.holdings().loadNext().first?.holding)
+    // The sample: the first benefit is held, and a new code can be revealed from this date on.
+    #expect(held.benefitId == offer.benefits[0].id)
+    let nextRevealAt = try Date("2026-12-23T09:30:00Z", strategy: .iso8601)
+
+    let result = try await client.reveal(offer.benefits[0])
+    #expect(result == .cooldown(held, nextRevealAt: nextRevealAt))
+    #expect(try await client.holdings().loadNext().count == 1)
+  }
+
+  @Test func aNewCodeWithoutANextRevealIsTheUsersForGood() async throws {
+    let client = VeraHubPreview(latency: 0).client
+    let offer = try #require(try await client.offers().loadNext().first)
+
+    let first = try await client.reveal(offer.benefits[1])
+    guard case .revealed(let holding, let nextRevealAt) = first else {
+      Issue.record("expected revealed, got \(first)")
+      return
+    }
+    #expect(nextRevealAt == nil)
+    #expect(try await client.reveal(offer.benefits[1]) == .alreadyHeld(holding, nextRevealAt: nil))
+  }
+
   @Test func revealCanAnswerUnavailable() async throws {
     let client = VeraHubPreview(reveal: .unavailable(.soldOut), latency: 0).client
     let offer = try #require(try await client.offers().loadNext().first)

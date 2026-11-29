@@ -152,11 +152,19 @@ final class PreviewServer: Transport, @unchecked Sendable {
     if let held = holdings.first(where: {
       ($0["holding"] as! Object)["benefitId"] as? String == benefitId
     }) {
-      var answer: Object = ["outcome": "already-held", "holding": held["holding"]!]
-      answer["nextRevealAt"] = state["nextRevealAt"]
-      return (200, answer)
+      // As the API answers: a held code with a new one still to come is a cooldown; one
+      // without is the user's for good. The sample's `nextRevealAt` is taken as ahead.
+      if let nextRevealAt = state["nextRevealAt"] {
+        return (
+          200,
+          ["outcome": "cooldown", "holding": held["holding"]!, "nextRevealAt": nextRevealAt]
+        )
+      }
+      return (200, ["outcome": "already-held", "holding": held["holding"]!])
     }
     var answer = Self.fixture("responses/revealBenefit.200")
+    // The new code's next reveal is the benefit's, as the offer detail shows it.
+    answer["nextRevealAt"] = state["nextRevealAt"]
     var holding = answer["holding"] as! Object
     holding["id"] = UUID().uuidString.lowercased()
     holding["benefitId"] = benefitId

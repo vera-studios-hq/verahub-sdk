@@ -20,7 +20,10 @@ import VeraHub
 public final class VeraHubPreview: Sendable {
   /// What a reveal answers in the preview.
   public enum RevealBehaviour: Sendable, Hashable {
-    /// A benefit the user holds is returned again; any other gives them a new code.
+    /// A benefit the user does not hold gives them a new code. One they hold answers as a
+    /// deployment does: ``VeraHub/RevealResult/cooldown(_:nextRevealAt:)`` with the held code
+    /// while a new one is still to come, as for the sample's held benefit, and
+    /// ``VeraHub/RevealResult/alreadyHeld(_:nextRevealAt:)`` otherwise.
     case succeed
     /// Every reveal answers as if the benefit were unavailable for this reason.
     case unavailable(RevealUnavailableReason)
