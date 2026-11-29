@@ -181,6 +181,29 @@ class SessionTest : ApiTest() {
   }
 
   @Test
+  fun aTokenThatCannotBeAHeaderValueIsNeverSentOrShown() = runClientTest {
+    val api = usersApi(mapOf("old" to "user-a"), expired = setOf("old"))
+    val log = LogLines()
+    val client =
+      makeClient(api, userId = "user-a", token = TokenCallback("secret-token\n"), log = log)
+    val error = veraHubException { client.holdings().loadNext() }
+    assertEquals(Kind.MISCONFIGURED, error.kind)
+    assertTrue("secret-token" !in error.message.orEmpty(), error.message)
+    assertTrue(api.received("GET", "/v1/me/holdings").isEmpty())
+
+    val refreshed =
+      makeClient(api, userId = "user-a", token = TokenCallback("old", "new-secret\r\n"), log = log)
+    val refreshError = veraHubException { refreshed.holdings().loadNext() }
+    assertEquals(Kind.MISCONFIGURED, refreshError.kind)
+    assertTrue("new-secret" !in refreshError.message.orEmpty(), refreshError.message)
+    assertEquals(1, api.received("GET", "/v1/me/holdings").size)
+    pass(6.0)
+    for (line in log.lines) assertTrue("secret" !in line, line)
+    client.signOut()
+    refreshed.signOut()
+  }
+
+  @Test
   fun anAnswerThatIsNotJsonNeverPutsItsTextInTheLogOrTheError() = runClientTest {
     val api = FakeApi()
     val truncated = "{\"coupon\":{\"code\":\"LEAKED-7K4Q\""

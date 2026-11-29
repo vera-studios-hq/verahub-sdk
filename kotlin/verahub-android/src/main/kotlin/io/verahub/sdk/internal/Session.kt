@@ -193,14 +193,23 @@ internal class Session(
    * A token from [get]. A callback call that signing out cancelled fails the request as signed out,
    * not as a cancellation of the caller.
    */
-  private suspend fun token(get: suspend () -> String): String =
-    try {
-      get()
-    } catch (e: CancellationException) {
-      currentCoroutineContext().ensureActive()
-      checkNotEnded()
-      throw e
+  private suspend fun token(get: suspend () -> String): String {
+    val token =
+      try {
+        get()
+      } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        checkNotEnded()
+        throw e
+      }
+    if (token.isEmpty() || !token.all { it in ' '..'~' }) {
+      throw VeraHubException(
+        Kind.MISCONFIGURED,
+        "The token callback returned a value that cannot be a user token; return the token field of POST /v1/user-tokens unaltered.",
+      )
     }
+    return token
+  }
 
   private fun checkNotEnded() {
     if (isEnded) {
@@ -399,7 +408,7 @@ internal class Session(
       ) {
         VeraHubException(Kind.NO_CONNECTION, "VeraHub cannot be reached: $e", cause = e)
       } else {
-        VeraHubException(Kind.UNEXPECTED, "The request failed: $e", cause = e)
+        VeraHubException(Kind.UNEXPECTED, "The request failed: ${e.javaClass.name}", cause = e)
       }
 
     /** RFC 3986 unreserved characters. */
