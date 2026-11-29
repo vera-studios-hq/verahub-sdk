@@ -95,11 +95,14 @@ public final class VeraHubClient: Sendable {
 
   /// The offers listed for the user, newest feed load: each call starts a new one.
   ///
-  /// - Parameter category: Only offers in this category, by its key; `nil` for all.
-  public func offers(category: String? = nil) -> PagedList<Offer> {
+  /// - Parameters:
+  ///   - category: Only offers in this category, by its key; `nil` for all.
+  ///   - pageSize: Up to this many offers per page, 1 to 100: a smaller size counts as 1, a
+  ///     larger one as 100. `nil` for VeraHub's default of 50.
+  public func offers(category: String? = nil, pageSize: Int? = nil) -> PagedList<Offer> {
     let feed = Locked<FeedLoad?>(nil)
     return PagedList { [self] cursor in
-      var query = Endpoint.benefitKinds
+      var query = Endpoint.benefitKinds + Endpoint.limit(pageSize)
       if let category { query.append(URLQueryItem(name: "category", value: category)) }
       if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
       let page = try await session.decode(WireOfferList.self, .get("offers", query: query))
@@ -167,9 +170,12 @@ public final class VeraHubClient: Sendable {
   }
 
   /// What the user holds, newest first.
-  public func holdings() -> PagedList<HoldingEntry> {
+  ///
+  /// - Parameter pageSize: Up to this many entries per page, 1 to 100: a smaller size counts as
+  ///   1, a larger one as 100. `nil` for VeraHub's default of 50.
+  public func holdings(pageSize: Int? = nil) -> PagedList<HoldingEntry> {
     PagedList { [self] cursor in
-      var query = Endpoint.benefitKinds
+      var query = Endpoint.benefitKinds + Endpoint.limit(pageSize)
       if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
       let page = try await session.decode(WireHoldingList.self, .get("holdings", query: query))
       return (

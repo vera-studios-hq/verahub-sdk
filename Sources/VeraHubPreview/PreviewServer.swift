@@ -75,9 +75,14 @@ final class PreviewServer: Transport, @unchecked Sendable {
           (offer["categories"] as! [Object]).contains { $0["key"] as? String == category }
         }
       }
-      list["items"] = items
-      list["feedId"] = UUID().uuidString.lowercased()
-      list.removeValue(forKey: "nextCursor")
+      // A list's later pages keep the feed load of its first, as the API's do.
+      let feedId = SamplePages.list(of: query) ?? UUID().uuidString.lowercased()
+      guard
+        let page = SamplePages.page(items, list: feedId, id: { $0["id"] as? String }, query: query)
+      else { return Self.problem("cursor-invalid") }
+      list["items"] = page.items
+      list["feedId"] = feedId
+      list["nextCursor"] = page.next
       return (200, list)
 
     case "GET offers/*":
@@ -98,7 +103,14 @@ final class PreviewServer: Transport, @unchecked Sendable {
       return (200, Self.fixture("responses/listCategories.200"))
 
     case "GET holdings":
-      return (200, ["items": holdings])
+      guard
+        let page = SamplePages.page(
+          holdings, list: "holdings", id: { ($0["holding"] as? Object)?["id"] as? String },
+          query: query)
+      else { return Self.problem("cursor-invalid") }
+      var list: Object = ["items": page.items]
+      list["nextCursor"] = page.next
+      return (200, list)
 
     case "POST benefits/*/reveal":
       return revealBenefit(id)

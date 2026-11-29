@@ -179,6 +179,57 @@ import Testing
     #expect(api.received("GET", "/v1/me/offers").map { $0.query["cursor"] ?? [] } == [[], ["c-2"]])
   }
 
+  @Test func everyPageOfAListAsksForTheChosenPageSize() async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/offers") { request in
+      request.query["cursor"] == nil
+        ? .ok(json: page(offerIds: ["o-1", "o-2"], feedId: "feed-a", next: "c-2"))
+        : .ok(json: page(offerIds: ["o-3"], feedId: "feed-a", next: nil))
+    }
+    api.on("GET", "/v1/me/holdings") { request in
+      var list = json(fixture("responses/listHoldings.200")) as! [String: Any]
+      if request.query["cursor"] == nil { list["nextCursor"] = "h-2" }
+      return Answer(status: 200, body: try JSONSerialization.data(withJSONObject: list))
+    }
+    let client = makeClient(api)
+
+    let offers = client.offers(category: "fashion", pageSize: 2)
+    try await offers.loadNext()
+    try await offers.loadNext()
+    let holdings = client.holdings(pageSize: 3)
+    try await holdings.loadNext()
+    try await holdings.loadNext()
+
+    #expect(api.received("GET", "/v1/me/offers").map { $0.query["limit"] } == [["2"], ["2"]])
+    #expect(api.received("GET", "/v1/me/holdings").map { $0.query["limit"] } == [["3"], ["3"]])
+  }
+
+  @Test func withoutAPageSizeNoLimitIsSent() async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/offers", .ok("responses/listOffers.200"))
+    api.on("GET", "/v1/me/holdings", .ok("responses/listHoldings.200"))
+    let client = makeClient(api)
+
+    try await client.offers().loadNext()
+    try await client.holdings().loadNext()
+
+    #expect(api.received.filter { $0.method == "GET" }.allSatisfy { $0.query["limit"] == nil })
+  }
+
+  @Test(arguments: [(0, "1"), (-3, "1"), (101, "100"), (Int.max, "100")])
+  func aPageSizeOutsideTheAPIsRangeIsKeptInIt(pageSize: Int, limit: String) async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/offers", .ok("responses/listOffers.200"))
+    api.on("GET", "/v1/me/holdings", .ok("responses/listHoldings.200"))
+    let client = makeClient(api)
+
+    try await client.offers(pageSize: pageSize).loadNext()
+    try await client.holdings(pageSize: pageSize).loadNext()
+
+    let limits = api.received.filter { $0.method == "GET" }.map { $0.query["limit"] }
+    #expect(limits == [[limit], [limit]])
+  }
+
   @Test func concurrentPageLoadsReturnEachPageOnce() async throws {
     let api = FakeAPI()
     api.on("GET", "/v1/me/offers") { request in
