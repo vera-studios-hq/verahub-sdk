@@ -1,7 +1,7 @@
 # VeraHub SDKs
 
-The SDKs for apps that show VeraHub offers: the Swift SDK for iOS, with Kotlin for Android and
-TypeScript to follow in this repository.
+The SDKs for apps that show VeraHub offers: Swift for iOS and Kotlin for Android, with TypeScript
+to follow in this repository.
 
 > **Preview.** Versions `0.x` follow the publisher API while it is being built, and can change
 > between minor versions. Routes not built yet answer `501`.
@@ -190,6 +190,135 @@ again.
 
 To see what the SDK does, pass `logLevel: .info` (or `.debug`) and filter the console for the
 subsystem `io.verahub.sdk`. Logs never contain a token or a code.
+
+## Kotlin
+
+Android 8.0 (API 26) or later, Kotlin 1.9 or later, Android Gradle plugin 8.7 or later. It depends
+only on the Kotlin standard library, kotlinx.coroutines, and kotlinx.serialization, and writes
+nothing to disk.
+
+### Add the dependency
+
+The artifacts `io.verahub:verahub-android` and `io.verahub:verahub-android-preview` are not on
+Maven Central yet. Until they are, build them from a commit of this repository into your local
+Maven repository, with a JDK 17 or later and the Android SDK:
+
+```sh
+kotlin/gradlew -p kotlin publishToMavenLocal
+```
+
+and add them to your app:
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement { repositories { mavenLocal(); google(); mavenCentral() } }
+
+// app/build.gradle.kts
+dependencies {
+  implementation("io.verahub:verahub-android:0.1.0")
+  debugImplementation("io.verahub:verahub-android-preview:0.1.0")
+}
+```
+
+`verahub-android-preview` is sample data for building screens without a backend; keep it out of
+the app you release.
+
+### Build a screen on sample data
+
+`VeraHubPreview` gives you a client that answers from sample offers, categories, and holdings,
+with no network and no token. Its codes start with `PREVIEW-` and work in no shop.
+
+```kotlin
+@Composable
+fun OfferList(client: VeraHubClient) {
+  var offers by remember { mutableStateOf(emptyList<Offer>()) }
+  LaunchedEffect(client) { offers = client.offers().loadNext() }
+  LazyColumn {
+    items(offers, key = { it.id }) { offer ->
+      Column {
+        Text(offer.brand.name, style = MaterialTheme.typography.titleMedium)
+        Text(offer.valueText)
+        Text(offer.title)
+      }
+      DisposableEffect(offer) {
+        client.offerBecameVisible(offer)
+        onDispose { client.offerBecameHidden(offer) }
+      }
+    }
+  }
+}
+
+@Preview
+@Composable
+fun OfferListPreview() {
+  val preview = remember { VeraHubPreview() }
+  OfferList(preview.client)
+}
+```
+
+The `DisposableEffect` stands in for your own visibility detection here: report an offer visible
+when at least half of it is on screen, and hidden when less than half is.
+
+Reveals answer as on a deployment: revealing the sample user's held coupon answers
+`RevealResult.Cooldown` with the held code; the other coupon gives a new code, and revealing it
+again answers `RevealResult.AlreadyHeld`. To see your other states, pass options:
+`VeraHubPreview(reveal = RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut))`,
+`VeraHubPreview(reveal = RevealBehaviour.RateLimited(30.seconds))`, and `latency` for how long
+each answer takes. `sentViews` lists the offer views the client has sent.
+
+### Create the client for a signed-in user
+
+As in Swift, your backend gets the user token with its API key (`POST /v1/user-tokens`), and the
+client asks for it through a `suspend` callback that gets the `userId`:
+
+```kotlin
+val client = VeraHubClient(
+  context,
+  VeraHubEnvironment.sandbox,
+  user.id,
+  Consent(analytics = user.allowsAnalytics, personalisation = user.allowsPersonalisation),
+) { userId ->
+  myBackend.verahubToken(userId)
+}
+```
+
+The client keeps the application context: it names your app's version to VeraHub and sends
+queued offer views when the app goes to the background. Create one client per signed-in user and
+call `client.signOut()` when they sign out or another user signs in. The rules of the Swift
+client hold: consent changes go to `updateConsent`, and `.sandbox` is for building and testing.
+
+### Offers, holdings, and errors
+
+The calls are `suspend` functions and safe to call from the main thread; the token callback runs
+on a background dispatcher of the client:
+
+```kotlin
+val feed = client.offers(category = "sports-outdoors")   // a new feed load
+val firstPage = feed.loadNext()
+if (!feed.isComplete) feed.loadNext()                     // the SDK keeps the cursor
+val carousel = client.offers(pageSize = 10)               // up to 10 per page instead of 50
+
+val categories = client.categories()
+val detail = client.offerDetail(offer)                    // also offerDetail(offerId) for a deep link
+
+when (val result = client.reveal(benefit)) {
+  is RevealResult.Revealed -> show(result.holding.coupon?.code, result.holding.clickOut)
+  is RevealResult.AlreadyHeld -> show(result.holding.coupon?.code, result.holding.clickOut)
+  is RevealResult.Cooldown -> show(result.holding.coupon?.code, newCodeFrom = result.nextRevealAt)
+  is RevealResult.Unavailable -> showUnavailable(result.reason)
+}
+val holdings = client.holdings().loadNext()
+```
+
+Open a click-out's `url` unaltered in the system browser or a Custom Tab, never in a `WebView`.
+Calls throw `VeraHubException`; branch on its `kind`, which has the kinds of the
+[Swift table](#errors) (`VeraHubException.Kind.NO_CONNECTION`, `RATE_LIMITED`, …) and can gain
+new ones in a minor version, so keep an `else` branch. `retryAfter` is a `Duration`. An exception
+your token callback throws is rethrown unchanged; a cancellation it throws itself, such as its
+own `withTimeout`, fails the call as `UNEXPECTED`. A callback that returns an empty value, or one
+with characters a token cannot have (a trailing newline), fails the call as `MISCONFIGURED`; the
+client asks the callback again for the next call. Pass `logLevel = VeraHubLogLevel.INFO` to see
+what the SDK does in Logcat under the tag `VeraHub`.
 
 ## Versions
 

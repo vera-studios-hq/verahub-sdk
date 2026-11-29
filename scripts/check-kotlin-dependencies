@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Fails when a published Kotlin artifact depends on anything but the Kotlin standard library,
+# kotlinx.coroutines, kotlinx.serialization, and the SDK's own artifacts: what apps pull in with
+# the SDK. Reads the Gradle module metadata and the POMs that
+#   kotlin/gradlew -p kotlin publishAllPublicationsToLocalRepository
+# writes to kotlin/build/repository.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+repository="$root/kotlin/build/repository"
+allowed='^(org\.jetbrains\.kotlin:kotlin-stdlib|org\.jetbrains\.kotlinx:kotlinx-coroutines-core|org\.jetbrains\.kotlinx:kotlinx-serialization-json|io\.verahub:verahub-android)$'
+
+shopt -s nullglob globstar
+modules=("$repository"/**/*.module)
+if [[ ${#modules[@]} -eq 0 ]]; then
+  echo "No published artifacts in $repository; run the publish task first." >&2
+  exit 1
+fi
+
+failed=false
+for module in "${modules[@]}"; do
+  while read -r dependency; do
+    if [[ ! "$dependency" =~ $allowed ]]; then
+      echo "$(basename "$module" .module) depends on $dependency" >&2
+      failed=true
+    fi
+  done < <(jq -r '.variants[].dependencies[]? | "\(.group):\(.module)"' "$module" | sort -u)
+done
+for pom in "$repository"/**/*.pom; do
+  while read -r dependency; do
+    if [[ ! "$dependency" =~ $allowed ]]; then
+      echo "$(basename "$pom" .pom) depends on $dependency" >&2
+      failed=true
+    fi
+  done < <(sed -n '/<dependencies>/,/<\/dependencies>/p' "$pom" | tr -d ' \n' |
+    grep -oE '<groupId>[^<]+</groupId><artifactId>[^<]+</artifactId>' |
+    sed -E 's#<groupId>([^<]+)</groupId><artifactId>([^<]+)</artifactId>#\1:\2#' | sort -u)
+done
+if $failed; then exit 1; fi
+echo "The published artifacts depend only on the standard library, coroutines, serialization, and the SDK."

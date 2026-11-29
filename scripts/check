@@ -1,9 +1,23 @@
 #!/usr/bin/env bash
-# The quality gate, as CI runs it: fixtures in step with the spec, the scripts' shellcheck,
-# formatting, a build without warnings, and the tests (those against a deployment run only with
-# VERAHUB_API_URL and VERAHUB_API_KEY set). Without a Swift toolchain on PATH, it runs Swift in
-# the official image with Podman or Docker.
+# The quality gate, as CI runs it: fixtures in step with the spec, the scripts' shellcheck, and
+# for each SDK formatting, a build without warnings, and the tests (those against a deployment run
+# only with VERAHUB_API_URL and VERAHUB_API_KEY set).
+#
+#   scripts/check [swift|kotlin]   both without an argument
+#
+# Without a Swift toolchain on PATH, it runs Swift in the official image with Podman or Docker.
+# Kotlin needs a JDK 17 or later (JAVA_HOME or on PATH) and the Android SDK (ANDROID_HOME); its
+# Gradle build also checks lint and what the published artifacts depend on.
 set -euo pipefail
+
+sdks="${1:-swift kotlin}"
+case "$sdks" in
+swift | kotlin | "swift kotlin") ;;
+*)
+  echo "usage: scripts/check [swift|kotlin]" >&2
+  exit 2
+  ;;
+esac
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -32,6 +46,17 @@ if shellcheck --version >/dev/null 2>&1; then
 else
   echo "shellcheck is not installed; CI runs it on scripts/." >&2
 fi
-swift_run format lint --strict --recursive Package.swift Sources Tests
-swift_run build --build-tests -Xswiftc -warnings-as-errors
-swift_run test --skip-build
+if [[ "$sdks" == *swift* ]]; then
+  swift_run format lint --strict --recursive Package.swift Sources Tests
+  swift_run build --build-tests -Xswiftc -warnings-as-errors
+  swift_run test --skip-build
+fi
+
+if [[ "$sdks" == *kotlin* ]]; then
+  if [[ -z "${ANDROID_HOME:-}" ]]; then
+    echo "Set ANDROID_HOME to the Android SDK to check the Kotlin SDK (scripts/check swift skips it)." >&2
+    exit 1
+  fi
+  kotlin/gradlew -p kotlin check publishAllPublicationsToLocalRepository
+  scripts/check-kotlin-dependencies
+fi

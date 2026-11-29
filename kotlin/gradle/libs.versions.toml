@@ -1,0 +1,24 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.21"
+# The standard library the SDK declares: the lowest its language version 2.0 needs.
+kotlin-stdlib = "2.0.21"
+ktfmt-plugin = "0.28.0"
+# The lowest versions the SDK is compiled against and declares; an app's newer ones win.
+coroutines = "1.7.3"
+serialization = "1.6.3"
+# Tests only: newer is fine.
+coroutines-test = "1.11.0"
+junit = "4.13.2"
+
+[libraries]
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines-test" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+# The build's plugins, on the classpath of buildSrc.
+android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+ktfmt-gradle-plugin = { module = "com.ncorti.ktfmt.gradle:plugin", version.ref = "ktfmt-plugin" }

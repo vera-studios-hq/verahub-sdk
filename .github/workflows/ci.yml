@@ -65,13 +65,32 @@ jobs:
       - name: Swift Package Manager ignores the other SDKs' tags
         run: scripts/check-prefixed-tags
 
+  kotlin:
+    name: Kotlin on Android
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # Formatting, lint with warnings as errors, a build without warnings, and the tests.
+      - run: kotlin/gradlew -p kotlin check publishAllPublicationsToLocalRepository
+      - run: scripts/check-kotlin-dependencies
+      - name: An app on the oldest supported Kotlin builds with the SDK
+        run: |
+          kotlin/gradlew -p kotlin publishToMavenLocal
+          kotlin/host-check/gradlew -p kotlin/host-check :app:assembleDebug
+
   deployment:
-    name: Against ${{ matrix.name }}
+    name: Swift against ${{ matrix.name }}
     runs-on: ubuntu-24.04
     container: docker.io/library/swift:6.4.2-noble@sha256:bca121f6eb59fd80340d1296887b2698ed8f3eb9eca7d80c181f8af769dc7ee0
     strategy:
       fail-fast: false
-      matrix:
+      matrix: &deployments
         include:
           # The development deployment's seeded test app has a key that is public on purpose.
           - name: development
@@ -97,3 +116,32 @@ jobs:
             exit 1
           fi
           swift test --filter VeraHubIntegrationTests
+
+  kotlin-deployment:
+    name: Kotlin against ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: *deployments
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Test against the deployment
+        env:
+          VERAHUB_API_URL: ${{ matrix.url }}
+          VERAHUB_API_KEY: ${{ matrix.key || secrets[matrix.secret] }}
+        run: |
+          if [ -z "$VERAHUB_API_KEY" ]; then
+            # Pull requests from forks get no secrets; everywhere else a missing key is an error.
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              echo "::notice::No API key for ${{ matrix.name }}; its tests are skipped."
+              exit 0
+            fi
+            echo "::error::No API key for ${{ matrix.name }}."
+            exit 1
+          fi
+          kotlin/gradlew -p kotlin :verahub-android:testDebugUnitTest --tests 'io.verahub.sdk.DeploymentTest'
