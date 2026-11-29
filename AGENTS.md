@@ -35,6 +35,9 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   only on the standard library, kotlinx.coroutines, and kotlinx.serialization (its JSON tree, no
   compiler plugin), at the lowest versions it builds with, which
   `scripts/check-kotlin-dependencies` checks on the published artifacts.
+- The Kotlin SDK needs Android 8.0 (API 26): its public types use `java.time` (`Instant`), which
+  older Android has only when the app turns on core library desugaring. Lowering it means
+  public types that do not need `java.time`.
 - Nothing on disk: no identifiers, events, or response cache. Storage would need publishers to be
   told first.
 - The `VeraHub-Client` header carries exactly `sdk`, `os`, `app`, `build`, `device`, `locale`, and
@@ -50,8 +53,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   that arrive after the sign-out.
 - Transient answers (`429`, `500`, `502`, `503`, `504`, a timeout, a lost connection) are retried
   up to three attempts; `Retry-After` is honoured up to 10 seconds, and a longer one fails the
-  call with the wait in `VeraHubError.retryAfter` (a reveal's can be up to 60 seconds); a `429`
-  is the kind `rateLimited`.
+  call with the wait in the error's `retryAfter` (`VeraHubError`, `VeraHubException`; a reveal's
+  can be up to 60 seconds); a `429` is the kind `rateLimited` (`RATE_LIMITED` in Kotlin).
 - Offer views: one second at least half visible, once per feed load and offer, only with
   analytics consent and after the consent was sent; `sentAt` is stamped at each attempt. The
   queue is in memory, sent every 5 seconds, at 20 events, and when the app goes to the

@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -138,14 +139,14 @@ class SessionTest : ApiTest() {
 
   @Test
   fun aCallbackErrorIsRethrownUnchanged() = runClientTest {
+    val thrown = BackendDown()
     val client =
       makeClient(
         FakeApi(),
         consent = Consent(analytics = false, personalisation = false),
-        tokenCallback = { throw BackendDown() },
+        tokenCallback = { throw thrown },
       )
-    assertFailsWith<BackendDown> { client.categories() }
-    client.signOut()
+    assertSame(thrown, assertFailsWith<BackendDown> { client.categories() })
   }
 
   @Test

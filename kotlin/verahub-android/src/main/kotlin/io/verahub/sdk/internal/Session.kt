@@ -51,12 +51,7 @@ internal class Endpoint(
     /** The page sizes the API's lists take. */
     val pageSizes: IntRange = 1..100
 
-    /**
-     * cputime unlimited filesize unlimited datasize unlimited stacksize 8MB coredumpsize unlimited
-     * resident unlimited maxproc 125190 descriptors 524288 memorylocked 8MB addressspace unlimited
-     * maxfilelocks unlimited sigpending 125190 msgqueue 819200 nice 0 rt_priority 0 rt_time
-     * 200000us for a chosen page size, kept in [pageSizes]; none without one.
-     */
+    /** `limit` for a chosen page size, kept in [pageSizes]; none without one. */
     fun limit(pageSize: Int?): List<Pair<String, String>> =
       if (pageSize == null) emptyList()
       else listOf("limit" to pageSize.coerceIn(pageSizes).toString())

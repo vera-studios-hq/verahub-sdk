@@ -173,6 +173,8 @@ private constructor(
    * The offers listed for the user, newest feed load: each call starts a new one.
    *
    * @param category Only offers in this category, by its key; `null` for all.
+   * @param pageSize Up to this many offers per page, 1 to 100: a smaller size counts as 1, a larger
+   *   one as 100. `null` for VeraHub's default of 50.
    */
   public fun offers(category: String? = null, pageSize: Int? = null): PagedList<Offer> {
     var feed: FeedLoad? = null
@@ -245,7 +247,7 @@ private constructor(
    * What the user holds, newest first.
    *
    * @param pageSize Up to this many entries per page, 1 to 100: a smaller size counts as 1, a
-   *   larger one as 100. for VeraHub's default of 50.
+   *   larger one as 100. `null` for VeraHub's default of 50.
    */
   public fun holdings(pageSize: Int? = null): PagedList<HoldingEntry> = PagedList { cursor ->
     val query = (Endpoint.benefitKinds + Endpoint.limit(pageSize)).toMutableList()

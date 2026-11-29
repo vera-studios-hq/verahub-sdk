@@ -4,6 +4,10 @@ import io.verahub.sdk.InternalVeraHubApi
 import java.time.Instant
 import kotlinx.coroutines.delay
 
+/** The value of a header, by case-insensitive name. */
+private fun Map<String, String>.valueOf(name: String): String? =
+  entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
 /** One HTTP request as the client sends it. */
 @InternalVeraHubApi
 public class HttpRequest(
@@ -14,8 +18,7 @@ public class HttpRequest(
   public val body: ByteArray?,
 ) {
   /** The value of a header, by case-insensitive name. */
-  public fun header(name: String): String? =
-    headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+  public fun header(name: String): String? = headers.valueOf(name)
 }
 
 /** One HTTP response. */
@@ -26,8 +29,7 @@ public class HttpResponse(
   public val body: ByteArray,
 ) {
   /** The value of a header, by case-insensitive name. */
-  public fun header(name: String): String? =
-    headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+  public fun header(name: String): String? = headers.valueOf(name)
 }
 
 /**

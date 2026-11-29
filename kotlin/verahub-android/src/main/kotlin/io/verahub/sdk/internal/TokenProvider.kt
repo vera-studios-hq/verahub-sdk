@@ -16,7 +16,7 @@ internal class TokenProvider(
 ) {
   private val lock = Any()
   private var token: String? = null
-  private var pending: Deferred<String>? = null
+  private var pending: Deferred<Result<String>>? = null
 
   /** The token in memory, or a new one from the callback. */
   suspend fun current(): String {
@@ -55,11 +55,15 @@ internal class TokenProvider(
     val task =
       synchronized(lock) {
         pending
-          ?: scope.async(start = CoroutineStart.LAZY) { callback(userId) }.also { pending = it }
+          // The outcome as a value, so the callback's own exception is rethrown as it was thrown:
+          // `await` may rethrow a copy of an exception, with the stack trace recovered.
+          ?: scope
+            .async(start = CoroutineStart.LAZY) { runCatching { callback(userId) } }
+            .also { pending = it }
       }
     task.start()
     try {
-      val fetched = task.await()
+      val fetched = task.await().getOrThrow()
       synchronized(lock) {
         if (pending === task) {
           token = fetched
