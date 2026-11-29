@@ -31,7 +31,7 @@ jobs:
           notes="$(awk -v v="## $VERSION" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md)"
           [[ -n "${notes//[[:space:]]/}" ]] || { echo "::error::CHANGELOG.md has no entry for $VERSION"; exit 1; }
           # A release's body keeps line breaks, so the changelog's wrapped lines are joined: each
-          # paragraph and list item becomes one line. Code blocks stay as they are.
+          # paragraph and list item becomes one line. Fenced code blocks stay as they are.
           notes="$(awk '
             function flush() { if (buf != "") print buf; buf = "" }
             /^ *```/ { flush(); print; fence = !fence; next }
@@ -49,7 +49,7 @@ jobs:
             echo "Built against the publisher API specification in [\`spec/publisher.json\`]($spec)."
           } >notes.md
           # Publishers cannot open VeraHub's repository: the notes never refer to it.
-          ! grep -qE 'vera-studios-hq/verahub([^-]|$)' notes.md ||
+          ! grep -qiE 'vera-studios-hq/verahub([^-]|$)' notes.md ||
             { echo "::error::The notes for $VERSION refer to VeraHub's repository, which publishers cannot open"; exit 1; }
           cat notes.md
       - name: Check that this is main and the tag is new

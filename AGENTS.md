@@ -98,4 +98,4 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   the spec at the tag.
 - The version's section of `CHANGELOG.md` becomes its release notes, with wrapped lines joined. It
   is written for publishers and never refers to VeraHub's repository (an issue, a pull request, a
-  commit); the Release workflow refuses notes that do.
+  commit); the Release workflow refuses notes that do. Code in it is fenced.
