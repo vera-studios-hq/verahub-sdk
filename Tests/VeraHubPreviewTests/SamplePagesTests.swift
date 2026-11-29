@@ -39,10 +39,11 @@ import Testing
     #expect(ids(second.items) == ["i-3", "i-4"])
   }
 
-  @Test(arguments: [(0, 1), (-1, 1), (500, 51)])
+  @Test(arguments: [(0, 1), (-1, 1), (101, 100), (500, 100)])
   func aLimitOutsideTheAPIsRangeIsKeptInIt(limit: Int, count: Int) throws {
-    let page = try #require(SamplePages.page(items, list: "l", id: id, query: query(limit: limit)))
-    #expect(page.items.count == min(count, 100))
+    let long: [[String: Any]] = (1...150).map { ["id": "i-\($0)"] }
+    let page = try #require(SamplePages.page(long, list: "l", id: id, query: query(limit: limit)))
+    #expect(page.items.count == count)
   }
 
   @Test func theListOfACursorIsWhatItContinues() {
