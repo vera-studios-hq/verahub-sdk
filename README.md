@@ -13,7 +13,8 @@ iOS 15 or later, Xcode 16 or later. No third-party dependencies, and nothing wri
 ### Add the package
 
 In Xcode, **File › Add Package Dependencies…**, enter
-`https://github.com/vera-studios-hq/verahub-sdk`, and add:
+`https://github.com/vera-studios-hq/verahub-sdk`, choose the dependency rule **Up to Next Minor
+Version**, and add:
 
 - `VeraHub` to your app target;
 - `VeraHubPreview`, sample data for building screens without a backend, where you build and
@@ -22,13 +23,16 @@ In Xcode, **File › Add Package Dependencies…**, enter
 With `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/vera-studios-hq/verahub-sdk", from: "0.1.0"),
+.package(url: "https://github.com/vera-studios-hq/verahub-sdk", .upToNextMinor(from: "0.1.0")),
 ```
 
-`from:` needs a released version. While the repository has no release
-([releases](https://github.com/vera-studios-hq/verahub-sdk/releases)), pin a commit of `main`
-instead: in Xcode the dependency rule **Commit**, in `Package.swift`
-`.package(url: "https://github.com/vera-studios-hq/verahub-sdk", revision: "<commit>")`.
+A version rule needs a [release](https://github.com/vera-studios-hq/verahub-sdk/releases). Before
+there is one, or to use a commit that is in none, pin the commit's full hash: in Xcode the
+dependency rule **Commit**; in `Package.swift`:
+
+```swift
+.package(url: "https://github.com/vera-studios-hq/verahub-sdk", revision: "<full commit hash>"),
+```
 
 ### Build a screen on sample data
 
@@ -77,8 +81,8 @@ least half of it is on screen, and hidden when less than half is.
 ### Create the client for a signed-in user
 
 Your app never holds a VeraHub API key. Your backend asks VeraHub for a user token with its key
-(`POST /v1/user-tokens`) and passes it to your app; the client asks for one through a callback,
-which returns the answer's `token` as a `String`.
+(`POST /v1/user-tokens`) and passes the `token` of VeraHub's answer to your app. The client asks
+for it through a callback that gets the `userId` and returns that token as a `String`.
 
 ```swift
 let client = VeraHubClient(
@@ -137,9 +141,10 @@ let holdings = client.holdings()                         // what the user holds,
 let firstHoldings = try await holdings.loadNext()
 ```
 
-A coupon's click-out is in `detail.benefits` (`clickOut` of the benefit's entry) before a reveal,
-and in `holding.clickOut` after one. Open its `url` unaltered in the system browser or an in-app
-browser tab (`SFSafariViewController`), never in a web view.
+Every coupon carries a click-out: on the offer's detail as `detail.user(of: benefit)?.clickOut`,
+on a holding as `holding.clickOut`. Open its `url` unaltered in the system browser or an in-app
+browser tab (`SFSafariViewController`), never in a web view. Do not store it: use the one that
+comes with the offer or holding each time you load it.
 
 ### Errors
 
