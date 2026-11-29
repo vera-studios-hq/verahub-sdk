@@ -315,7 +315,9 @@ Calls throw `VeraHubException`; branch on its `kind`, which has the kinds of the
 [Swift table](#errors) (`VeraHubException.Kind.NO_CONNECTION`, `RATE_LIMITED`, …) and can gain
 new ones in a minor version, so keep an `else` branch. `retryAfter` is a `Duration`. An exception
 your token callback throws is rethrown unchanged; a cancellation it throws itself, such as its
-own `withTimeout`, fails the call as `UNEXPECTED`. Pass `logLevel = VeraHubLogLevel.INFO` to see
+own `withTimeout`, fails the call as `UNEXPECTED`. A callback that returns an empty value, or one
+with characters a token cannot have (a trailing newline), fails the call as `MISCONFIGURED`; the
+client asks the callback again for the next call. Pass `logLevel = VeraHubLogLevel.INFO` to see
 what the SDK does in Logcat under the tag `VeraHub`.
 
 ## Versions
