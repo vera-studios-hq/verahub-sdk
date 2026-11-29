@@ -158,20 +158,23 @@ internal class EventPipeline(
   }
 
   private suspend fun sendUntilDone() {
+    val self = currentCoroutineContext()[Job]
     try {
       while (true) {
         val proceed =
           synchronized(lock) {
             flushAgain = false
-            mayFlush()
+            mayFlush().also { if (!it) sending = null }
           }
         if (!proceed) return
         flushOnce()
-        val again = synchronized(lock) { flushAgain && !ended }
-        if (!again || !currentCoroutineContext().isActive) return
+        val active = currentCoroutineContext().isActive
+        val again =
+          synchronized(lock) { (flushAgain && !ended && active).also { if (!it) sending = null } }
+        if (!again) return
       }
     } finally {
-      synchronized(lock) { sending = null }
+      synchronized(lock) { if (sending === self) sending = null }
     }
   }
 

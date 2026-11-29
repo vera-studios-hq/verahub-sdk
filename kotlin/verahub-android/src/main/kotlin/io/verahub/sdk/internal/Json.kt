@@ -27,7 +27,7 @@ internal object JsonRead {
     try {
       Json.parseToJsonElement(text)
     } catch (e: IllegalArgumentException) {
-      throw WireException("not JSON: ${e.message}")
+      throw WireException("not JSON")
     }
 
   fun obj(element: JsonElement?, at: String): JsonObject =

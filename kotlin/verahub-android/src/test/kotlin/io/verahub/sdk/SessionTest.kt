@@ -150,6 +150,53 @@ class SessionTest : ApiTest() {
   }
 
   @Test
+  fun aCallbackErrorNobodyWaitedForIsNotHandedToALaterRequest() = runClientTest {
+    val api = usersApi(mapOf("token-a" to "user-a"))
+    val gate = CompletableDeferred<Unit>()
+    var calls = 0
+    val client =
+      makeClient(
+        api,
+        userId = "user-a",
+        tokenCallback = {
+          calls += 1
+          if (calls == 1) {
+            gate.await()
+            throw BackendDown()
+          }
+          "token-a"
+        },
+      )
+    val first = async { runCatching { client.holdings().loadNext() } }
+    settle()
+    first.cancel()
+    settle()
+    gate.complete(Unit)
+    settle()
+    assertEquals(1, calls)
+
+    assertEquals(1, client.holdings().loadNext().size)
+    assertEquals(2, calls)
+    client.signOut()
+  }
+
+  @Test
+  fun anAnswerThatIsNotJsonNeverPutsItsTextInTheLogOrTheError() = runClientTest {
+    val api = FakeApi()
+    val truncated = "{\"coupon\":{\"code\":\"LEAKED-7K4Q\""
+    api.on("POST", "/v1/me/benefits/b-1/reveal", Answer(200, truncated))
+    val log = LogLines()
+    val client = makeClient(api, log = log)
+    val error = veraHubException { client.reveal("b-1") }
+    assertEquals(Kind.UNEXPECTED, error.kind)
+    assertTrue("LEAKED-7K4Q" !in error.message.orEmpty(), error.message)
+    pass(6.0)
+    assertTrue(log.lines.isNotEmpty())
+    for (line in log.lines) assertTrue("LEAKED-7K4Q" !in line, line)
+    client.signOut()
+  }
+
+  @Test
   fun anInvalidUserIdFailsWithoutARequest() = runClientTest {
     val api = FakeApi()
     val client = makeClient(api, userId = "-starts-with-a-dash")

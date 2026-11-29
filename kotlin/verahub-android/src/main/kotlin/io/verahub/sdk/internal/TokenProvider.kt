@@ -3,6 +3,7 @@ package io.verahub.sdk.internal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 
 /**
@@ -58,22 +59,22 @@ internal class TokenProvider(
           // The outcome as a value, so the callback's own exception is rethrown as it was thrown:
           // `await` may rethrow a copy of an exception, with the stack trace recovered.
           ?: scope
-            .async(start = CoroutineStart.LAZY) { runCatching { callback(userId) } }
+            .async(start = CoroutineStart.LAZY) {
+              val self = coroutineContext[Job]
+              // A failed call is shared with the requests waiting for it, never with later ones.
+              runCatching { callback(userId) }
+                .onFailure { synchronized(lock) { if (pending === self) pending = null } }
+            }
             .also { pending = it }
       }
     task.start()
-    try {
-      val fetched = task.await().getOrThrow()
-      synchronized(lock) {
-        if (pending === task) {
-          token = fetched
-          pending = null
-        }
+    val fetched = task.await().getOrThrow()
+    synchronized(lock) {
+      if (pending === task) {
+        token = fetched
+        pending = null
       }
-      return fetched
-    } finally {
-      // A failed call is not shared with later requests; one this caller stopped waiting for is.
-      synchronized(lock) { if (pending === task && task.isCompleted) pending = null }
     }
+    return fetched
   }
 }
