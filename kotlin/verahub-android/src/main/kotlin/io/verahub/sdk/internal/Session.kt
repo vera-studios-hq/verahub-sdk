@@ -203,6 +203,7 @@ internal class Session(
         throw e
       }
     if (token.isEmpty() || !token.all { it in ' '..'~' }) {
+      tokens.drop(token)
       throw VeraHubException(
         Kind.MISCONFIGURED,
         "The token callback returned a value that cannot be a user token; return the token field of POST /v1/user-tokens unaltered.",

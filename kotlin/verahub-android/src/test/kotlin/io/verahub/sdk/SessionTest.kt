@@ -204,6 +204,18 @@ class SessionTest : ApiTest() {
   }
 
   @Test
+  fun aBadTokenIsNotKeptAndTheCallbackIsAskedAgain() = runClientTest {
+    val api = usersApi(mapOf("token-a" to "user-a"))
+    val token = TokenCallback("token-a\n", "token-a")
+    val client = makeClient(api, userId = "user-a", token = token)
+
+    assertEquals(Kind.MISCONFIGURED, veraHubException { client.holdings().loadNext() }.kind)
+    assertEquals(1, client.holdings().loadNext().size)
+    assertEquals(2, token.calls)
+    client.signOut()
+  }
+
+  @Test
   fun anAnswerThatIsNotJsonNeverPutsItsTextInTheLogOrTheError() = runClientTest {
     val api = FakeApi()
     val truncated = "{\"coupon\":{\"code\":\"LEAKED-7K4Q\""
