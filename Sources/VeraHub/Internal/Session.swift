@@ -39,6 +39,16 @@ struct Endpoint: Sendable {
   static var benefitKinds: [URLQueryItem] {
     BenefitKind.supported.map { URLQueryItem(name: "benefitKinds", value: $0.rawValue) }
   }
+
+  /// The page sizes the API's lists take.
+  static let pageSizes = 1...100
+
+  /// `limit` for a chosen page size, kept in ``pageSizes``; none without one.
+  static func limit(_ pageSize: Int?) -> [URLQueryItem] {
+    guard let pageSize else { return [] }
+    let size = min(max(pageSize, pageSizes.lowerBound), pageSizes.upperBound)
+    return [URLQueryItem(name: "limit", value: String(size))]
+  }
 }
 
 /// Thrown when a request is not sent, or not sent again, because its precondition no longer holds

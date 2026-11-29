@@ -127,7 +127,13 @@ if await !feed.isComplete {
 
 let categories = try await client.categories()           // hide those with offerCount 0
 let detail = try await client.offerDetail(for: offer)    // also offerDetail(offerId:) for a deep link
+
+let carousel = client.offers(pageSize: 10)               // 10 per page instead of 50
 ```
+
+`offers` and `holdings` take a `pageSize` of 1 to 100; without one, a page holds 50. A size
+outside that range is taken as the nearest of them, and every page of a list has its first
+page's size.
 
 Report each offer of a list with `offerBecameVisible(_:)` and `offerBecameHidden(_:)`. An offer
 visible for one second counts as one view, once per feed load; the SDK keeps the timer, sends the

@@ -15,6 +15,24 @@ import VeraHubPreview
     #expect(detail.benefits.count == 2)
   }
 
+  @Test func theSampleListsArePagedByTheChosenPageSize() async throws {
+    let client = VeraHubPreview(latency: 0).client
+    let offer = try #require(try await client.offers(pageSize: 1).loadNext().first)
+    _ = try await client.reveal(offer.benefits[1])
+
+    let holdings = client.holdings(pageSize: 1)
+    let first = try await holdings.loadNext()
+    #expect(await holdings.isComplete == false)
+    let second = try await holdings.loadNext()
+
+    #expect(first.count == 1)
+    #expect(second.count == 1)
+    #expect(await holdings.isComplete)
+    #expect(first[0].holding.benefitId == offer.benefits[1].id)
+    #expect(second[0].holding.benefitId == offer.benefits[0].id)
+    #expect(try await client.holdings().loadNext().count == 2)
+  }
+
   @Test func codesAreVisiblyFake() async throws {
     let client = VeraHubPreview(latency: 0).client
     let holdings = try await client.holdings().loadNext()
