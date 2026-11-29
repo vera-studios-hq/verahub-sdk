@@ -17,9 +17,14 @@ final class PreviewServer: Transport, @unchecked Sendable {
   private var holdings: [Object]
   private var views: [VeraHubPreview.SentView] = []
 
-  init(reveal: VeraHubPreview.RevealBehaviour, latency: Double) {
+  /// When a held benefit with a cooldown gives a new code: a month after the preview started, so
+  /// it is always ahead, as a deployment shows it only while the cooldown runs.
+  private let nextRevealAt: String
+
+  init(reveal: VeraHubPreview.RevealBehaviour, latency: Double, now: Date) {
     self.reveal = reveal
     self.latency = latency
+    nextRevealAt = now.addingTimeInterval(30 * 24 * 3600).formatted(Self.format)
     holdings = (Self.fixture("responses/listHoldings.200")["items"] as! [Object]).map {
       Self.withPreviewCode($0, at: ["holding"])
     }
@@ -82,6 +87,7 @@ final class PreviewServer: Transport, @unchecked Sendable {
         return Self.problem("offer-not-found")
       }
       var user = detail["user"] as! Object
+      user["benefits"] = benefitStates()
       user["holdings"] = holdings.filter {
         ($0["holding"] as! Object)["offerId"] as? String == offerId
       }
@@ -130,7 +136,7 @@ final class PreviewServer: Transport, @unchecked Sendable {
   private func revealBenefit(_ benefitId: String) -> (Int, Object?) {
     let detail = Self.fixture("responses/getOffer.200")
     let offer = detail["offer"] as! Object
-    let benefits = (detail["user"] as! Object)["benefits"] as! [Object]
+    let benefits = benefitStates()
     guard let state = benefits.first(where: { $0["benefitId"] as? String == benefitId }) else {
       return Self.problem("benefit-not-found")
     }
@@ -152,11 +158,19 @@ final class PreviewServer: Transport, @unchecked Sendable {
     if let held = holdings.first(where: {
       ($0["holding"] as! Object)["benefitId"] as? String == benefitId
     }) {
-      var answer: Object = ["outcome": "already-held", "holding": held["holding"]!]
-      answer["nextRevealAt"] = state["nextRevealAt"]
-      return (200, answer)
+      // As the API answers: a held code with a new one still to come is a cooldown; one
+      // without is the user's for good. The sample's `nextRevealAt` is taken as ahead.
+      if let nextRevealAt = state["nextRevealAt"] {
+        return (
+          200,
+          ["outcome": "cooldown", "holding": held["holding"]!, "nextRevealAt": nextRevealAt]
+        )
+      }
+      return (200, ["outcome": "already-held", "holding": held["holding"]!])
     }
     var answer = Self.fixture("responses/revealBenefit.200")
+    // The sample's coupon the user does not hold has no cooldown: its new code is theirs for good.
+    answer.removeValue(forKey: "nextRevealAt")
     var holding = answer["holding"] as! Object
     holding["id"] = UUID().uuidString.lowercased()
     holding["benefitId"] = benefitId
@@ -176,6 +190,16 @@ final class PreviewServer: Transport, @unchecked Sendable {
     ]
     holdings.insert(entry, at: 0)
     return (200, answer)
+  }
+
+  /// The user's state of each benefit of the sample offer, its cooldown ending at `nextRevealAt`.
+  private func benefitStates() -> [Object] {
+    let detail = Self.fixture("responses/getOffer.200")
+    return ((detail["user"] as! Object)["benefits"] as! [Object]).map { state in
+      var state = state
+      if state["nextRevealAt"] != nil { state["nextRevealAt"] = nextRevealAt }
+      return state
+    }
   }
 
   /// `object` with the coupon code at `path` replaced by a visibly fake one.

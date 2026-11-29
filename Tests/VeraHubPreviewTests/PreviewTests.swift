@@ -34,11 +34,29 @@ import VeraHubPreview
     }
     #expect(holding.coupon?.code.hasPrefix("PREVIEW-") == true)
     #expect(holding.benefitId == notHeld.id)
+    // A code that is the user's for good: no new one comes, before the reveal or after it.
+    #expect(first == .revealed(holding, nextRevealAt: nil))
+    #expect(try await client.offerDetail(for: offer).benefits[1].nextRevealAt == nil)
     #expect(try await client.reveal(notHeld) == .alreadyHeld(holding, nextRevealAt: nil))
     let held = try await client.holdings().loadNext()
     #expect(held.first?.holding == holding)
     #expect(held.first?.benefit.title == "10 % auf alles")
     #expect(try await client.offerDetail(for: offer).holdings.count == 2)
+  }
+
+  @Test func aHeldBenefitWithACooldownAnswersCooldownWithTheHeldCode() async throws {
+    let client = VeraHubPreview(latency: 0).client
+    let offer = try #require(try await client.offers().loadNext().first)
+    let held = try #require(try await client.holdings().loadNext().first?.holding)
+    // The sample: the first benefit is held, and a new code comes when its cooldown ends.
+    #expect(held.benefitId == offer.benefits[0].id)
+    let state = try await client.offerDetail(for: offer).benefits[0]
+    let nextRevealAt = try #require(state.nextRevealAt)
+    #expect(nextRevealAt > Date())
+
+    let result = try await client.reveal(offer.benefits[0])
+    #expect(result == .cooldown(held, nextRevealAt: nextRevealAt))
+    #expect(try await client.holdings().loadNext().count == 1)
   }
 
   @Test func revealCanAnswerUnavailable() async throws {
