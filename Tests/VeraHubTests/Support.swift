@@ -231,10 +231,12 @@ final class TokenCallback: @unchecked Sendable {
 func makeClient(
   _ api: FakeAPI, userId: String = "u-1",
   consent: Consent = Consent(analytics: true, personalisation: true),
-  clock: ManualClock = ManualClock(), token: TokenCallback = TokenCallback("t-1")
+  clock: ManualClock = ManualClock(), token: TokenCallback = TokenCallback("t-1"),
+  backgroundTime: FakeBackgroundTime? = nil
 ) -> VeraHubClient {
   VeraHubClient(
-    userId: userId, consent: consent, token: token.callback, transport: api, clock: clock)
+    userId: userId, consent: consent, token: token.callback, transport: api, clock: clock,
+    backgroundTime: backgroundTime)
 }
 
 extension NSLock {

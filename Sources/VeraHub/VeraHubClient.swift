@@ -23,6 +23,7 @@ public final class VeraHubClient: Sendable {
   private let session: Session
   private let views: ViewTracker
   private let pipeline: EventPipeline
+  private let backgroundTime: (any BackgroundTime)?
   private let observer: Locked<Observer?> = Locked(nil)
 
   /// Creates a client for one end user.
@@ -45,25 +46,26 @@ public final class VeraHubClient: Sendable {
     self.init(
       environment: environment, userId: userId, consent: consent, logLevel: logLevel,
       token: token, transport: URLSessionTransport(), clock: SystemClock(),
-      context: .current())
+      context: .current(), backgroundTime: Self.systemBackgroundTime)
   }
 
   /// A client on another transport and clock, for the preview module and tests.
   package convenience init(
     userId: String, consent: Consent, logLevel: VeraHubLogLevel = .off,
     token: @escaping @Sendable (_ userId: String) async throws -> String,
-    transport: any Transport, clock: (any SDKClock)? = nil
+    transport: any Transport, clock: (any SDKClock)? = nil,
+    backgroundTime: (any BackgroundTime)? = nil
   ) {
     self.init(
       environment: .custom(URL(string: "https://publisher-api.invalid")!), userId: userId,
       consent: consent, logLevel: logLevel, token: token, transport: transport,
-      clock: clock ?? SystemClock(), context: .current())
+      clock: clock ?? SystemClock(), context: .current(), backgroundTime: backgroundTime)
   }
 
   init(
     environment: VeraHubEnvironment, userId: String, consent: Consent, logLevel: VeraHubLogLevel,
     token: @escaping @Sendable (String) async throws -> String, transport: any Transport,
-    clock: any SDKClock, context: ClientContext
+    clock: any SDKClock, context: ClientContext, backgroundTime: (any BackgroundTime)?
   ) {
     let log = Log(level: logLevel)
     self.userId = userId
@@ -72,6 +74,7 @@ public final class VeraHubClient: Sendable {
       context: context, log: log)
     let pipeline = EventPipeline(session: session, consent: consent)
     self.pipeline = pipeline
+    self.backgroundTime = backgroundTime
     views = ViewTracker(analytics: consent.analytics, clock: clock, log: log) { event, feed in
       Task { await pipeline.enqueue(event, feed: feed) }
     }
@@ -215,15 +218,60 @@ public final class VeraHubClient: Sendable {
   /// SDK needs no UIKit and no main actor for it.
   private func observeBackground() {
     #if os(iOS) || os(tvOS) || os(visionOS)
-      let pipeline = pipeline
       let token = NotificationCenter.default.addObserver(
         forName: Notification.Name("UIApplicationDidEnterBackgroundNotification"), object: nil,
         queue: nil
-      ) { _ in
-        Task { await pipeline.flush() }
+      ) { [weak self] _ in
+        self?.wentToBackground()
       }
       observer.withLock { $0 = Observer(token: token) }
     #endif
+  }
+
+  /// The system's background time where the system suspends a backgrounded app.
+  private static var systemBackgroundTime: (any BackgroundTime)? {
+    #if os(iOS) || os(tvOS) || os(visionOS)
+      SystemBackgroundTime()
+    #else
+      nil
+    #endif
+  }
+
+  /// Sends the queued views when the app went to the background, in the time the system grants
+  /// for it, and gives that time back when the send is over or cut it off when the time runs out.
+  /// Without views to send it asks for no time, and still sends what else is pending, such as an
+  /// unsent consent.
+  func wentToBackground() {
+    // A signed-out client ends its pipeline in a task; this holds from the call on.
+    guard !session.isEnded else { return }
+    Task { [pipeline, backgroundTime, session] in
+      guard let backgroundTime else {
+        await pipeline.flush()
+        return
+      }
+      guard await pipeline.hasViewsToSend() else {
+        await pipeline.flush()
+        return
+      }
+      guard !session.isEnded else { return }
+      // The send starts once the time is asked for, unless the time ran out or was refused
+      // already, and either cancels it: its views stay queued without counting a failure, where
+      // a request iOS suspends would fail when the app returns.
+      let send = Locked<(expired: Bool, task: Task<Void, Never>?)>((false, nil))
+      let claim = BackgroundClaim(backgroundTime) {
+        send.withLock { state -> Task<Void, Never>? in
+          state.expired = true
+          return state.task
+        }?.cancel()
+      }
+      let task = send.withLock { state -> Task<Void, Never>? in
+        guard !state.expired else { return nil }
+        state.task = Task { await pipeline.flush() }
+        return state.task
+      }
+      await task?.value
+      claim.end()
+    }
   }
 }
 
