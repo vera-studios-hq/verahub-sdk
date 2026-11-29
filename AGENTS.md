@@ -21,7 +21,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   default URL is the development deployment, which serves the newest spec.
 - `scripts/fixtures --check` fails when the fixtures and the spec differ; CI runs it.
 - Build against what the spec states. A route the deployment has not built answers `501`; the
-  tests against a deployment pass with a note for it.
+  tests against a deployment pass with a note for it only while the spec still documents that
+  `501`, and fail once it drops it.
 
 ## Rules for every SDK
 
