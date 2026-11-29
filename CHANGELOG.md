@@ -12,4 +12,6 @@ The first preview of the Swift SDK, to build screens on sample data.
 - The user token from your callback, refreshed once when it expires; every request names the
   user, so a token of another user is refused.
 - Offer views from `offerBecameVisible(_:)` and `offerBecameHidden(_:)`, with consent.
+- Errors name the wait VeraHub asked for (`retryAfter`), such as after many reveals in a short
+  time.
 - `VeraHubPreview`: a client on sample data, with no network and no backend.

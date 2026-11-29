@@ -34,14 +34,15 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   an SDK sends it.
 - Every `/v1/me` request sends `VeraHub-Expected-User` with the client's `userId`, and every
   request that returns benefits names the benefit kinds the SDK can show (`benefitKinds`).
-- Requests carry only fields the spec names, and leave an optional field out instead of sending
-  `null`; the API refuses unknown fields.
+- Requests carry only the query parameters and fields the spec names, and leave an optional field
+  out instead of sending `null`; the API refuses unknown ones with `400`. The tests' fake API
+  checks every request against `spec/publisher.json`.
 - The token is refreshed only after `401` `user-token-expired`, once per request, with one call
   of the callback for concurrent requests. A signed-out client returns nothing, also for answers
   that arrive after the sign-out.
 - Transient answers (`429`, `500`, `502`, `503`, `504`, a timeout, a lost connection) are retried
   up to three attempts; `Retry-After` is honoured up to 10 seconds, and a longer one fails the
-  call.
+  call with the wait in `VeraHubError.retryAfter` (a reveal's can be up to 60 seconds).
 - Offer views: one second at least half visible, once per feed load and offer, only with
   analytics consent and after the consent was sent; `sentAt` is stamped at each attempt. The
   queue is in memory, sent every 5 seconds, at 20 events, and when the app goes to the

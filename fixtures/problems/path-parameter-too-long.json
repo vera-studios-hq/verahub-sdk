@@ -1,0 +1,6 @@
+{
+  "type": "about:blank",
+  "title": "URI Too Long",
+  "status": 414,
+  "detail": "Route parameter too long"
+}

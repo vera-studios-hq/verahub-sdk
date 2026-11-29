@@ -188,7 +188,28 @@ func holdingsPage(code: String) -> String {
     api.on("GET", "/v1/me/categories", .problem("rate-limited", headers: ["Retry-After": "120"]))
     let error = await veraHubError { try await makeClient(api).categories() }
     #expect(error?.kind == .serviceUnavailable)
+    #expect(error?.retryAfter == 120)
     #expect(api.received("GET", "/v1/me/categories").count == 1)
+  }
+
+  @Test func aRateLimitedRevealSaysWhenToTryAgain() async throws {
+    // Reveals have a lower limit of their own; its `Retry-After` can be up to a minute.
+    let api = FakeAPI()
+    api.on(
+      "POST", "/v1/me/benefits/b-1/reveal",
+      .problem("rate-limited", headers: ["Retry-After": "45"]))
+    let error = await veraHubError { try await makeClient(api).reveal(benefitId: "b-1") }
+    #expect(error?.kind == .serviceUnavailable)
+    #expect(error?.problemCode == "rate-limited")
+    #expect(error?.retryAfter == 45)
+    #expect(api.received("POST", "/v1/me/benefits/b-1/reveal").count == 1)
+  }
+
+  @Test func anErrorWithoutRetryAfterNamesNoWait() async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/categories", .problem("request-invalid"))
+    let error = await veraHubError { try await makeClient(api).categories() }
+    #expect(error?.retryAfter == nil)
   }
 
   @Test func withoutAConnectionTheCallFailsWithNoConnection() async throws {

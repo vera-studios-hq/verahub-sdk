@@ -12,6 +12,30 @@ let fixtures: [String: String] = [
   "detail": "No such benefit."
 }
 """#,
+  "problems/body-charset-unsupported": #"""
+{
+  "type": "about:blank",
+  "title": "Unsupported Media Type",
+  "status": 415,
+  "detail": "unsupported charset \"LATIN1\""
+}
+"""#,
+  "problems/body-not-json": #"""
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+}
+"""#,
+  "problems/body-too-large": #"""
+{
+  "type": "about:blank",
+  "title": "Payload Too Large",
+  "status": 413,
+  "detail": "request entity too large"
+}
+"""#,
   "problems/cursor-invalid": #"""
 {
   "type": "/problems/cursor-invalid",
@@ -37,6 +61,14 @@ let fixtures: [String: String] = [
   "detail": "This benefit is not available."
 }
 """#,
+  "problems/not-implemented": #"""
+{
+  "type": "about:blank",
+  "title": "Not Implemented",
+  "status": 501,
+  "detail": "This route is specified but not built yet."
+}
+"""#,
   "problems/offer-not-found": #"""
 {
   "type": "/problems/offer-not-found",
@@ -44,6 +76,14 @@ let fixtures: [String: String] = [
   "title": "Not Found",
   "status": 404,
   "detail": "No such offer is listed for this user."
+}
+"""#,
+  "problems/path-parameter-too-long": #"""
+{
+  "type": "about:blank",
+  "title": "URI Too Long",
+  "status": 414,
+  "detail": "Route parameter too long"
 }
 """#,
   "problems/quota-reached": #"""

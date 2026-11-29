@@ -14,7 +14,8 @@ public struct VeraHubError: Error, Sendable, CustomStringConvertible {
 
     /// The device has no connection to the internet. Try again once it has.
     public static let noConnection = Kind(name: "noConnection")
-    /// VeraHub cannot answer right now, also after retrying. Try again later.
+    /// VeraHub cannot answer right now, also after retrying. Try again later, after
+    /// ``VeraHubError/retryAfter`` when it is set.
     public static let serviceUnavailable = Kind(name: "serviceUnavailable")
     /// The client was signed out with ``VeraHubClient/signOut()``. Create a new one.
     public static let signedOut = Kind(name: "signedOut")
@@ -50,21 +51,26 @@ public struct VeraHubError: Error, Sendable, CustomStringConvertible {
   public let status: Int?
   /// The problem code VeraHub answered with, if any.
   public let problemCode: String?
+  /// How many seconds VeraHub asked to wait before trying again, if its last answer named a
+  /// wait: after too many reveals in a short time, it can be up to a minute.
+  public let retryAfter: TimeInterval?
 
   init(
     _ kind: Kind, _ message: String, requestId: String? = nil, status: Int? = nil,
-    problemCode: String? = nil
+    problemCode: String? = nil, retryAfter: TimeInterval? = nil
   ) {
     self.kind = kind
     self.message = message
     self.requestId = requestId
     self.status = status
     self.problemCode = problemCode
+    self.retryAfter = retryAfter
   }
 
   public var description: String {
     var text = "VeraHubError.\(kind): \(message)"
     if let status { text += " (status \(status)" + (problemCode.map { ", \($0)" } ?? "") + ")" }
+    if let retryAfter { text += " (retry after \(Int(retryAfter)) s)" }
     if let requestId { text += " [request \(requestId)]" }
     return text
   }

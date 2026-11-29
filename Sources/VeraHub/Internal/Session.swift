@@ -307,7 +307,8 @@ final class Session: Sendable {
     let status = problem.status
     func make(_ kind: VeraHubError.Kind, _ message: String) -> VeraHubError {
       VeraHubError(
-        kind, message, requestId: problem.requestId, status: status, problemCode: problem.code)
+        kind, message, requestId: problem.requestId, status: status, problemCode: problem.code,
+        retryAfter: problem.retryAfter)
     }
     switch problem.code {
     case "user-token-expired":

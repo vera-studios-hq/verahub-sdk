@@ -59,8 +59,9 @@ struct Answer: Sendable {
   }
 }
 
-/// The publisher API at its boundary: it records every request and answers through `handler`,
-/// by default consent and events with success and everything else with `501`.
+/// The publisher API at its boundary: it checks every request against the spec, records it, and
+/// answers through `handler`, by default consent and events with success and everything else with
+/// `501`.
 final class FakeAPI: Transport, @unchecked Sendable {
   typealias Handler = @Sendable (Received) async throws -> Answer
 
@@ -111,6 +112,12 @@ final class FakeAPI: Transport, @unchecked Sendable {
       method: request.httpMethod ?? "GET", path: components.path,
       rawPath: components.percentEncodedPath, query: query,
       headers: Headers(request.allHTTPHeaderFields ?? [:]), body: request.httpBody)
+    // The API refuses what its spec does not define, so a test that sends it fails.
+    for violation in Spec.publisher.violations(
+      method: received.method, rawPath: received.rawPath, query: query, body: request.httpBody)
+    {
+      Issue.record("The request breaks the spec: \(violation)")
+    }
     let handler = lock.locked {
       _received.append(received)
       return _handler
