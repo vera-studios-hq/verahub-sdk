@@ -9,8 +9,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   SDK to `js/`, each ported from the Swift SDK against the same fixtures.
 - `spec/publisher.json`: the publisher spec the SDKs are built against, copied from a
   deployment's public URL. `spec/source.json` names the VeraHub commit it came from, for
-  maintainers; release notes link `spec/publisher.json` at the release's tag instead, since
-  publishers cannot open VeraHub's repository.
+  maintainers only: publishers cannot open VeraHub's repository, so release notes link
+  `spec/publisher.json` at the release's tag.
 - `fixtures/`: JSON taken from the spec's examples, which every SDK must parse: `responses/`
   (`<operationId>.<status>.json`), `requests/` (`<operationId>.json`), and `problems/`
   (`<code>.json`). Never edit them by hand.
@@ -96,3 +96,6 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   merge, then run the Release workflow on `main` with the version. It checks both, that the tag
   is new, and that CI passed on the commit, tags it, and publishes the release with notes linking
   the spec at the tag.
+- The version's section of `CHANGELOG.md` becomes its release notes, with wrapped lines joined. It
+  is written for publishers and never refers to VeraHub's repository (an issue, a pull request, a
+  commit); the Release workflow refuses notes that do.
