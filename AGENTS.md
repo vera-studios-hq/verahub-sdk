@@ -137,10 +137,13 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 - The Release workflow's job runs in the `release` environment. Each run waits for an operator's
   approval; agents never approve one. The environment accepts runs on `main` only, so a branch
   with its own copy of the workflow cannot release.
-- Tags: only the deploy key `release`, whose private key is the environment's
-  `RELEASE_DEPLOY_KEY` secret, may create one; no one may move or delete one. The repository has
-  no other deploy key, because a ruleset lets every deploy key bypass it. Releases are immutable:
-  a published release's tag and assets never change, and a version once released is never
-  released again, also after deleting it.
+- Tags: only the GitHub App `verahub-sdk-release` (installed on this repository only, with
+  contents write) may create one, with a token the Release workflow gets from the environment's
+  `RELEASE_APP_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret; no one may move or delete one.
+  Releases are immutable: a published release's tag and assets never change, and a version once
+  released is never released again, also after deleting it.
+- A run that pushed the tag but failed to publish the release cannot run again for that version,
+  because the tag exists and stays: the operator publishes it with
+  `gh release create <version> --verify-tag --notes-file <notes>`.
 - Repository administrators can still change these settings; a change of them is shown to the
   operator before it is made.

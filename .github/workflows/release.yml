@@ -5,8 +5,8 @@ name: Release
 #
 # The job runs in the `release` environment: an operator approves each run, and the environment
 # accepts `main` only, whatever this file says on another ref. Tag rulesets refuse every tag
-# push except with the deploy key, which only this environment holds, and refuse every move or
-# deletion of a tag; releases are immutable.
+# push except by the release app, whose private key only this environment holds, and refuse
+# every move or deletion of a tag; releases are immutable.
 
 on:
   workflow_dispatch:
@@ -25,10 +25,19 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The release app is the only actor the tag rulesets let create a tag; its token is
+      # limited to this repository's contents and lasts an hour.
+      - name: Get the release app's token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The only key the tag rulesets let create a tag; the push below uses it.
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          # The tag push below uses this token.
+          token: ${{ steps.app.outputs.token }}
       - name: Check the version and write the notes
         env:
           VERSION: ${{ inputs.version }}
@@ -91,7 +100,7 @@ jobs:
             state=success
           fi
           [[ "$state" == "success" ]] || { echo "::error::CI has not passed on $GITHUB_SHA ($state)"; exit 1; }
-      - name: Tag with the release deploy key
+      - name: Tag as the release app
         env:
           VERSION: ${{ inputs.version }}
         run: |
