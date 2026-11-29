@@ -285,9 +285,9 @@ final class Session: Sendable {
       retryAfter: response.value(forHTTPHeaderField: "Retry-After").flatMap(retryAfter))
   }
 
-  /// `Retry-After` in seconds; any other form is ignored.
+  /// `Retry-After` in whole seconds, as the spec declares it; any other form is ignored.
   private static func retryAfter(_ value: String) -> Double? {
-    Double(value.trimmingCharacters(in: .whitespaces)).map { max(0, $0) }
+    UInt(value.trimmingCharacters(in: .whitespaces)).map(Double.init)
   }
 
   private static func connectionError(_ error: any Error) -> VeraHubError {

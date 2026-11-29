@@ -59,18 +59,18 @@ nonisolated(unsafe) let committedSpec: [String: Any] = {
   return try! JSONSerialization.jsonObject(with: data) as! [String: Any]
 }()
 
-/// Runs `body`, and passes with a note when the deployment answers `501` for a route (`GET
-/// /v1/me/offers`) whose `501` the spec still documents: it is not built there yet. Once the
-/// spec drops it, a `501` fails.
-func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
+/// Runs `body`, and passes with a note when the deployment answers `501` for a route whose
+/// `501` the spec still documents: it is not built there yet. Once the spec drops it, a `501`
+/// fails.
+func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Void) async throws {
   do {
     try await body()
   } catch let error as VeraHubError where error.status == 501 {
-    let parts = route.split(separator: " ", maxSplits: 1).map(String.init)
     let paths = committedSpec["paths"] as? [String: [String: Any]]
-    let operation = paths?[parts[1]]?[parts[0].lowercased()] as? [String: Any]
+    let operation = paths?[path]?[method.lowercased()] as? [String: Any]
     guard (operation?["responses"] as? [String: Any])?["501"] != nil else { throw error }
-    print("◇ \(route) is not built on \(Deployment.url!.host ?? "") yet (501); not tested.")
+    let host = Deployment.url!.host ?? ""
+    print("◇ \(method) \(path) is not built on \(host) yet (501); not tested.")
   }
 }
 
@@ -128,7 +128,7 @@ func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
       _ = try await session.data(.get("consent"))
     }
     #expect(error?.kind == .userMismatch)
-    try await whereBuilt("GET /v1/me/holdings") {
+    try await whereBuilt("GET", "/v1/me/holdings") {
       let error = await veraHubError {
         try await client.holdings().loadNext()
       }
@@ -154,11 +154,11 @@ func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
   /// country, so the app's default country decides the offers.
   @Test func theCatalogueCanBeBrowsedAndACouponRevealed() async throws {
     let client = Deployment.client(userA)
-    try await whereBuilt("GET /v1/me/categories") {
+    try await whereBuilt("GET", "/v1/me/categories") {
       let categories = try await client.categories()
       #expect(!categories.isEmpty)
     }
-    try await whereBuilt("GET /v1/me/offers") {
+    try await whereBuilt("GET", "/v1/me/offers") {
       let offers = client.offers()
       var all: [Offer] = []
       while await !offers.isComplete { all += try await offers.loadNext() }
@@ -171,7 +171,7 @@ func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
       #expect(detail.offer.feedId == offer.feedId)
       #expect(try await client.offerDetail(offerId: offer.id).offer.id == offer.id)
       var held: Set<String> = []
-      try await whereBuilt("POST /v1/me/benefits/{benefitId}/reveal") {
+      try await whereBuilt("POST", "/v1/me/benefits/{benefitId}/reveal") {
         for benefit in detail.offer.benefits {
           let result = try await client.reveal(benefit)
           if let holding = result.holding {
@@ -191,7 +191,7 @@ func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
         }
         #expect(!held.isEmpty, "No coupon of the test offer could be revealed")
       }
-      try await whereBuilt("GET /v1/me/holdings") {
+      try await whereBuilt("GET", "/v1/me/holdings") {
         let holdings = client.holdings()
         var entries: [HoldingEntry] = []
         while await !holdings.isComplete { entries += try await holdings.loadNext() }
