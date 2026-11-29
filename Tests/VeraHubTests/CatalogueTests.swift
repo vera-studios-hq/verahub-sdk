@@ -186,16 +186,22 @@ import Testing
         ? .ok(json: page(offerIds: ["o-1", "o-2"], feedId: "feed-a", next: "c-2"))
         : .ok(json: page(offerIds: ["o-3"], feedId: "feed-a", next: nil))
     }
-    api.on("GET", "/v1/me/holdings", .ok("responses/listHoldings.200"))
+    api.on("GET", "/v1/me/holdings") { request in
+      var list = json(fixture("responses/listHoldings.200")) as! [String: Any]
+      if request.query["cursor"] == nil { list["nextCursor"] = "h-2" }
+      return Answer(status: 200, body: try JSONSerialization.data(withJSONObject: list))
+    }
     let client = makeClient(api)
 
     let offers = client.offers(category: "fashion", pageSize: 2)
     try await offers.loadNext()
     try await offers.loadNext()
-    try await client.holdings(pageSize: 3).loadNext()
+    let holdings = client.holdings(pageSize: 3)
+    try await holdings.loadNext()
+    try await holdings.loadNext()
 
     #expect(api.received("GET", "/v1/me/offers").map { $0.query["limit"] } == [["2"], ["2"]])
-    #expect(api.received("GET", "/v1/me/holdings").map { $0.query["limit"] } == [["3"]])
+    #expect(api.received("GET", "/v1/me/holdings").map { $0.query["limit"] } == [["3"], ["3"]])
   }
 
   @Test func withoutAPageSizeNoLimitIsSent() async throws {

@@ -76,12 +76,13 @@ final class PreviewServer: Transport, @unchecked Sendable {
         }
       }
       // A list's later pages keep the feed load of its first, as the API's do.
-      let (page, offset) = Self.cursor(query)
-      let feedId = page ?? UUID().uuidString.lowercased()
-      let (pageItems, next) = Self.page(items, from: offset, query: query)
-      list["items"] = pageItems
+      let feedId = SamplePages.list(of: query) ?? UUID().uuidString.lowercased()
+      guard
+        let page = SamplePages.page(items, list: feedId, id: { $0["id"] as? String }, query: query)
+      else { return Self.problem("cursor-invalid") }
+      list["items"] = page.items
       list["feedId"] = feedId
-      list["nextCursor"] = next.map { "\(feedId):\($0)" }
+      list["nextCursor"] = page.next
       return (200, list)
 
     case "GET offers/*":
@@ -102,9 +103,13 @@ final class PreviewServer: Transport, @unchecked Sendable {
       return (200, Self.fixture("responses/listCategories.200"))
 
     case "GET holdings":
-      let (pageItems, next) = Self.page(holdings, from: Self.cursor(query).offset, query: query)
-      var list: Object = ["items": pageItems]
-      list["nextCursor"] = next.map { "holdings:\($0)" }
+      guard
+        let page = SamplePages.page(
+          holdings, list: "holdings", id: { ($0["holding"] as? Object)?["id"] as? String },
+          query: query)
+      else { return Self.problem("cursor-invalid") }
+      var list: Object = ["items": page.items]
+      list["nextCursor"] = page.next
       return (200, list)
 
     case "POST benefits/*/reveal":
@@ -207,25 +212,6 @@ final class PreviewServer: Transport, @unchecked Sendable {
       if state["nextRevealAt"] != nil { state["nextRevealAt"] = nextRevealAt }
       return state
     }
-  }
-
-  /// The page of `items` from `offset`, `limit` long (the API's default 50), and the offset of the
-  /// next page, if there is one.
-  private static func page(_ items: [Object], from offset: Int, query: [URLQueryItem])
-    -> ([Object], Int?)
-  {
-    let limit = query.first { $0.name == "limit" }?.value.flatMap(Int.init) ?? 50
-    let end = min(items.count, offset + limit)
-    let page = offset < end ? Array(items[offset..<end]) : []
-    return (page, end < items.count ? end : nil)
-  }
-
-  /// The preview's cursor, `<prefix>:<offset>`: the feed load or list it continues, and where.
-  private static func cursor(_ query: [URLQueryItem]) -> (prefix: String?, offset: Int) {
-    guard let cursor = query.first(where: { $0.name == "cursor" })?.value,
-      let colon = cursor.lastIndex(of: ":"), let offset = Int(cursor[cursor.index(after: colon)...])
-    else { return (nil, 0) }
-    return (String(cursor[..<colon]), offset)
   }
 
   /// `object` with the coupon code at `path` replaced by a visibly fake one.

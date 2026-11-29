@@ -97,8 +97,8 @@ public final class VeraHubClient: Sendable {
   ///
   /// - Parameters:
   ///   - category: Only offers in this category, by its key; `nil` for all.
-  ///   - pageSize: Offers per page, 1 to 100 (a size outside is taken as the nearest of them);
-  ///     `nil` for VeraHub's default of 50.
+  ///   - pageSize: Up to this many offers per page, 1 to 100: a smaller size counts as 1, a
+  ///     larger one as 100. `nil` for VeraHub's default of 50.
   public func offers(category: String? = nil, pageSize: Int? = nil) -> PagedList<Offer> {
     let feed = Locked<FeedLoad?>(nil)
     return PagedList { [self] cursor in
@@ -171,8 +171,8 @@ public final class VeraHubClient: Sendable {
 
   /// What the user holds, newest first.
   ///
-  /// - Parameter pageSize: Entries per page, 1 to 100 (a size outside is taken as the nearest of
-  ///   them); `nil` for VeraHub's default of 50.
+  /// - Parameter pageSize: Up to this many entries per page, 1 to 100: a smaller size counts as
+  ///   1, a larger one as 100. `nil` for VeraHub's default of 50.
   public func holdings(pageSize: Int? = nil) -> PagedList<HoldingEntry> {
     PagedList { [self] cursor in
       var query = Endpoint.benefitKinds + Endpoint.limit(pageSize)

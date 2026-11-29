@@ -128,11 +128,11 @@ if await !feed.isComplete {
 let categories = try await client.categories()           // hide those with offerCount 0
 let detail = try await client.offerDetail(for: offer)    // also offerDetail(offerId:) for a deep link
 
-let carousel = client.offers(pageSize: 10)               // 10 per page instead of 50
+let carousel = client.offers(pageSize: 10)               // up to 10 per page instead of 50
 ```
 
-`offers` and `holdings` take a `pageSize` of 1 to 100; without one, a page holds 50. A size
-outside that range is taken as the nearest of them, and every page of a list has its first
+`offers` and `holdings` take a `pageSize` of 1 to 100; without one, a page holds up to 50. A
+smaller size counts as 1, a larger one as 100, and every page of a list asks for its first
 page's size.
 
 Report each offer of a list with `offerBecameVisible(_:)` and `offerBecameHidden(_:)`. An offer
