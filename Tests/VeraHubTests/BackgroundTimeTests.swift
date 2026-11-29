@@ -167,4 +167,187 @@ final class Latch: @unchecked Sendable {
 
     #expect(time.claims == 0)
   }
+
+  /// Holds the events requests open, and counts those cut off.
+  private func heldEvents(_ api: FakeAPI) -> (Latch, Locked<Int>) {
+    let held = Latch()
+    let cutOff = Locked(0)
+    api.on("POST", "/v1/me/events") { _ in
+      do {
+        try await held.wait()
+      } catch {
+        cutOff.withLock { $0 += 1 }
+        throw error
+      }
+      return .noContent
+    }
+    return (held, cutOff)
+  }
+
+  @Test func aSendThePeriodicSendStartedIsCoveredUntilItIsOver() async throws {
+    let api = FakeAPI()
+    let (held, _) = heldEvents(api)
+    let time = FakeBackgroundTime()
+    let harness = ViewHarness(api: api, backgroundTime: time)
+    try await viewQueued(harness)
+    await harness.pass(untilReceived: 1, "POST", "/v1/me/events")
+
+    harness.client.wentToBackground()
+    await eventually("the claim") { time.claims == 1 }
+    await settle()
+
+    #expect(time.releases == 0)
+    held.release()
+    await eventually("the time given back") { time.releases == 1 }
+    #expect(api.received("POST", "/v1/me/events").count == 1)
+  }
+
+  @Test func timeRunningOutCutsOffASendThePeriodicSendStarted() async throws {
+    let api = FakeAPI()
+    let (held, cutOff) = heldEvents(api)
+    let time = FakeBackgroundTime()
+    let harness = ViewHarness(api: api, backgroundTime: time)
+    try await viewQueued(harness)
+    await harness.pass(untilReceived: 1, "POST", "/v1/me/events")
+    harness.client.wentToBackground()
+    await eventually("the claim") { time.claims == 1 }
+
+    time.expire()
+
+    await eventually("the send cut off") { cutOff.withLock { $0 } == 1 }
+    #expect(time.releases == 1)
+    held.release()
+    await harness.pass(6)
+    await eventually("the view sent again") {
+      api.received("POST", "/v1/me/events").count == 2
+    }
+    #expect(harness.sentViews.map { $0["offerId"] } == ["o-1", "o-1"])
+  }
+
+  @Test func aRefusedSendGivesTheTimeBackOnce() async throws {
+    let api = FakeAPI()
+    api.on("POST", "/v1/me/events", .problem("request-invalid"))
+    let time = FakeBackgroundTime()
+    let harness = ViewHarness(api: api, backgroundTime: time)
+    try await viewQueued(harness)
+
+    harness.client.wentToBackground()
+    await eventually("the time given back") { time.releases == 1 }
+    await settle()
+
+    #expect(api.received("POST", "/v1/me/events").count == 1)
+    #expect(time.claims == 1)
+    #expect(time.releases == 1)
+  }
+
+  @Test func timeRunningOutAfterTheSendWasOverCutsOffNothingLater() async throws {
+    let api = FakeAPI()
+    let time = FakeBackgroundTime()
+    let harness = ViewHarness(api: api, backgroundTime: time)
+    try await viewQueued(harness)
+    harness.client.wentToBackground()
+    await eventually("the time given back") { time.releases == 1 }
+    let (held, cutOff) = heldEvents(api)
+    let offer = try await harness.feed()[1]
+    harness.client.offerBecameVisible(offer)
+    await harness.pass(6)
+    await eventually("the next send") { api.received("POST", "/v1/me/events").count == 2 }
+
+    time.expire()
+    await settle()
+
+    #expect(cutOff.withLock { $0 } == 0)
+    #expect(time.releases == 1)
+    held.release()
+  }
+}
+
+/// `SystemBackgroundTime` on a stand-in for `performExpiringActivity`, which runs each block on
+/// another thread as the system does and records when it returns.
+@Suite struct SystemBackgroundTimeTests {
+  final class System: @unchecked Sendable {
+    private let lock = NSLock()
+    private var blocks: [@Sendable (Bool) -> Void] = []
+    private var _returned = 0
+    var returned: Int { lock.locked { _returned } }
+
+    var perform: SystemBackgroundTime.Perform {
+      { [self] _, block in lock.locked { blocks.append(block) } }
+    }
+
+    /// Runs the activity's block, as the system does, on another thread.
+    func call(expired: Bool) {
+      let block = lock.locked { blocks.last! }
+      Thread.detachNewThread { [self] in
+        block(expired)
+        lock.locked { _returned += 1 }
+      }
+    }
+  }
+
+  @Test func theActivityLastsUntilTheTimeIsGivenBack() async throws {
+    let system = System()
+    let expired = Locked(0)
+    let giveBack = SystemBackgroundTime(perform: system.perform).begin {
+      expired.withLock { $0 += 1 }
+    }
+    system.call(expired: false)
+    await settle()
+    #expect(system.returned == 0)
+
+    giveBack()
+
+    await eventually("the activity over") { system.returned == 1 }
+    #expect(expired.withLock { $0 } == 0)
+  }
+
+  @Test func theTimeRunningOutEndsTheActivityAndSaysSoOnce() async throws {
+    let system = System()
+    let expired = Locked(0)
+    let time = SystemBackgroundTime(perform: system.perform)
+    let claim = BackgroundClaim(time) { expired.withLock { $0 += 1 } }
+    system.call(expired: false)
+    await settle()
+
+    system.call(expired: true)
+
+    await eventually("both blocks returned") { system.returned == 2 }
+    #expect(expired.withLock { $0 } == 1)
+    claim.end()
+    #expect(expired.withLock { $0 } == 1)
+  }
+
+  @Test func timeTheSystemDoesNotGrantDoesNotHang() async throws {
+    let system = System()
+    let expired = Locked(0)
+    _ = SystemBackgroundTime(perform: system.perform).begin { expired.withLock { $0 += 1 } }
+
+    system.call(expired: true)
+
+    await eventually("the block returned") { system.returned == 1 }
+    #expect(expired.withLock { $0 } == 1)
+  }
+
+  @Test func aClaimGivenBackHasNothingToCutOffWhenTheTimeRunsOut() {
+    let time = FakeBackgroundTime()
+    let cutOffs = Locked(0)
+    let claim = BackgroundClaim(time) { cutOffs.withLock { $0 += 1 } }
+    claim.end()
+
+    time.expire()
+    claim.end()
+
+    #expect(cutOffs.withLock { $0 } == 0)
+    #expect(time.releases == 1)
+  }
+
+  @Test func timeGivenBackBeforeTheSystemRunsTheBlockDoesNotHoldIt() async throws {
+    let system = System()
+    let giveBack = SystemBackgroundTime(perform: system.perform).begin {}
+    giveBack()
+
+    system.call(expired: false)
+
+    await eventually("the block returned") { system.returned == 1 }
+  }
 }

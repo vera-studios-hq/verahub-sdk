@@ -249,7 +249,9 @@ public final class VeraHubClient: Sendable {
         return
       }
       guard await pipeline.hasViewsToSend(), !session.isEnded else { return }
-      // The send starts only while the time is held, and the time running out cancels it.
+      // The send starts once the time is asked for, unless the time ran out or was refused
+      // already, and either cancels it: its views stay queued without counting a failure, where
+      // a request iOS suspends would fail when the app returns.
       let send = Locked<(expired: Bool, task: Task<Void, Never>?)>((false, nil))
       let claim = BackgroundClaim(backgroundTime) {
         send.withLock { state -> Task<Void, Never>? in

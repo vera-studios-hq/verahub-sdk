@@ -223,7 +223,8 @@ actor EventPipeline {
   /// Sends the consent if it has not been sent, then the queue in batches; does nothing while
   /// sends are paused or stopped. A send under way is not started twice: the call waits for it,
   /// and it sends once more for what was queued meanwhile. Cancelling a call cancels the send
-  /// under way; what it did not send stays queued.
+  /// under way for every call waiting on it, and drops that once more; what it did not send stays
+  /// queued, and the periodic send takes it and any newer consent up.
   func flush() async {
     guard !ended, !Task.isCancelled else { return }
     let send: Task<Void, Never>
