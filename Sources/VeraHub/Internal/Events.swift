@@ -154,7 +154,8 @@ actor EventPipeline {
   private let consent: Locked<ConsentState>
   private var sentVersion: Int?
   private var queue: [Queued] = []
-  private var flushing = false
+  /// The send under way; every flush waits for it.
+  private var sending: Task<Void, Never>?
   private var flushAgain = false
   private var ended = false
   private var loop: Task<Void, Never>?
@@ -214,21 +215,39 @@ actor EventPipeline {
     loop = nil
   }
 
+  /// Whether a send now would carry offer views.
+  func hasViewsToSend() -> Bool {
+    !ended && !stopped && consent.withLock { $0.value.analytics } && !queue.isEmpty
+  }
+
   /// Sends the consent if it has not been sent, then the queue in batches; does nothing while
-  /// sends are paused or stopped.
+  /// sends are paused or stopped. A send under way is not started twice: the call waits for it,
+  /// and it sends once more for what was queued meanwhile. Cancelling a call cancels the send
+  /// under way; what it did not send stays queued.
   func flush() async {
-    guard !ended else { return }
-    guard !flushing else {
+    guard !ended, !Task.isCancelled else { return }
+    let send: Task<Void, Never>
+    if let sending {
       flushAgain = true
-      return
+      send = sending
+    } else {
+      send = Task { await self.sendUntilDone() }
+      sending = send
     }
-    flushing = true
-    defer { flushing = false }
+    await withTaskCancellationHandler {
+      await send.value
+    } onCancel: {
+      send.cancel()
+    }
+  }
+
+  private func sendUntilDone() async {
+    defer { sending = nil }
     repeat {
       flushAgain = false
       guard mayFlush() else { return }
       await flushOnce()
-    } while flushAgain && !ended
+    } while flushAgain && !ended && !Task.isCancelled
   }
 
   private func mayFlush() -> Bool {
