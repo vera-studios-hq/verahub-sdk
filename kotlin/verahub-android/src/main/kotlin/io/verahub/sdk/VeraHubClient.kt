@@ -94,7 +94,10 @@ private constructor(
    * @param token Returns a user token for `userId` from your backend. The client calls it when it
    *   starts, because it then sends the consent; when VeraHub says the token expired; and again,
    *   after growing pauses for its own background sends, after VeraHub refused a token or the
-   *   callback threw. An exception it throws is rethrown by the call that needed the token.
+   *   callback threw. It runs on a background dispatcher of the client, not in the caller's
+   *   context. An exception it throws is rethrown unchanged by the call that needed the token; a
+   *   cancellation it throws itself, such as by its own `withTimeout`, fails the call with
+   *   [VeraHubException.Kind.UNEXPECTED] instead, so the call does not end as cancelled.
    */
   public constructor(
     context: Context,

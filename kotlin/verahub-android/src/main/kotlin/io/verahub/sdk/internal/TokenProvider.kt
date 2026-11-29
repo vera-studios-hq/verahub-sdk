@@ -1,14 +1,18 @@
 package io.verahub.sdk.internal
 
+import io.verahub.sdk.VeraHubException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.isActive
 
 /**
  * Holds the user token in memory and asks the app's callback for one when there is none or the API
- * says it expired. Concurrent requests share one call of the callback.
+ * says it expired. Concurrent requests share one call of the callback: whether a token is held and
+ * whether a call is under way are decided in one step under the lock.
  */
 internal class TokenProvider(
   private val userId: String,
@@ -20,23 +24,10 @@ internal class TokenProvider(
   private var pending: Deferred<Result<String>>? = null
 
   /** The token in memory, or a new one from the callback. */
-  suspend fun current(): String {
-    synchronized(lock) { token }
-      ?.let {
-        return it
-      }
-    return fetch()
-  }
+  suspend fun current(): String = obtain(stale = null)
 
   /** A token other than [stale]: the one another request already fetched, or a new one. */
-  suspend fun refresh(stale: String): String {
-    synchronized(lock) {
-      val current = token
-      if (current != null && current != stale) return current
-      if (current == stale) token = null
-    }
-    return fetch()
-  }
+  suspend fun refresh(stale: String): String = obtain(stale)
 
   /** Forgets [stale], so the next request asks the callback again. */
   fun drop(stale: String) {
@@ -52,29 +43,52 @@ internal class TokenProvider(
     cancelled?.cancel()
   }
 
-  private suspend fun fetch(): String {
+  private suspend fun obtain(stale: String?): String {
     val task =
       synchronized(lock) {
-        pending
-          // The outcome as a value, so the callback's own exception is rethrown as it was thrown:
-          // `await` may rethrow a copy of an exception, with the stack trace recovered.
-          ?: scope
-            .async(start = CoroutineStart.LAZY) {
-              val self = coroutineContext[Job]
-              // A failed call is shared with the requests waiting for it, never with later ones.
-              runCatching { callback(userId) }
-                .onFailure { synchronized(lock) { if (pending === self) pending = null } }
-            }
-            .also { pending = it }
+        val held = token
+        if (held != null && held != stale) return held
+        if (held != null) token = null
+        pending ?: call().also { pending = it }
       }
     task.start()
-    val fetched = task.await().getOrThrow()
-    synchronized(lock) {
-      if (pending === task) {
-        token = fetched
-        pending = null
-      }
-    }
-    return fetched
+    // The outcome is a value, so the callback's own exception is rethrown as it was thrown:
+    // `await` may rethrow a copy of an exception, with its stack trace recovered.
+    return task.await().getOrThrow()
   }
+
+  /**
+   * One call of the callback, called with the lock held. The call keeps its token itself, also when
+   * every request waiting for it was cancelled; a failed call is shared with the requests waiting
+   * for it, never with later ones.
+   */
+  private fun call(): Deferred<Result<String>> =
+    scope.async(start = CoroutineStart.LAZY) {
+      val self = coroutineContext[Job]
+      val result =
+        try {
+          Result.success(callback(userId))
+        } catch (e: CancellationException) {
+          // Cancelled by `dropAll` (signing out): the waiting requests fail as signed out. A
+          // cancellation the callback threw itself, such as its own timeout, is a failure of the
+          // call, not a cancellation of the requests waiting for it.
+          if (!isActive) throw e
+          Result.failure(
+            VeraHubException(
+              VeraHubException.Kind.UNEXPECTED,
+              "The token callback was cancelled, such as by its own timeout, without returning a token.",
+              cause = e,
+            ),
+          )
+        } catch (e: Throwable) {
+          Result.failure(e)
+        }
+      synchronized(lock) {
+        if (pending === self) {
+          result.onSuccess { token = it }
+          pending = null
+        }
+      }
+      result
+    }
 }

@@ -39,7 +39,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   older Android has only when the app turns on core library desugaring. Lowering it means
   public types that do not need `java.time`.
 - Nothing on disk: no identifiers, events, or response cache. Storage would need publishers to be
-  told first.
+  told first. Kotlin's `HttpURLConnection` cannot opt out of a `CookieHandler` the app installs
+  for the whole process; VeraHub's API sets no cookies.
 - The `VeraHub-Client` header carries exactly `sdk`, `os`, `app`, `build`, `device`, `locale`, and
   `tz`, as ASCII strings of at most 128 characters. A new value is announced to publishers before
   an SDK sends it.
@@ -95,8 +96,11 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   on a stand-in for `performExpiringActivity`: whether iOS grants it at the background transition,
   and how long, is not tested and needs a check on a device; tvOS and visionOS are not built.
   The Kotlin SDK runs its tests on the JVM: the Android parts (Logcat, the app's version, the
-  background report) are compiled and linted but not run, and whether the send at the background
-  transition finishes before Android freezes the cached app needs a check on a device.
+  background report) are compiled and linted but not run, and its transport runs on the JDK's
+  `HttpURLConnection`, never on Android's, which is another implementation. Whether the send at
+  the background transition finishes before Android freezes the cached app, and how Android's
+  `HttpURLConnection` answers a refused token on a request with a body, need a check on a
+  device.
 - Tests against a deployment: set `VERAHUB_API_URL` and `VERAHUB_API_KEY` (a publisher API key of
   a test app there) and run `swift test --filter VeraHubIntegrationTests`, or in Kotlin the class
   `io.verahub.sdk.DeploymentTest` (skipped without them). CI runs them against

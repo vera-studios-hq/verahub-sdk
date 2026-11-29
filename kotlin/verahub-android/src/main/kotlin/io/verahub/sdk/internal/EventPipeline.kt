@@ -145,8 +145,7 @@ internal class EventPipeline(
     val send =
       synchronized(lock) {
         if (ended) return
-        sending?.also { flushAgain = true }
-          ?: scope.launch(start = CoroutineStart.LAZY) { sendUntilDone() }.also { sending = it }
+        sending?.also { flushAgain = true } ?: startSending()
       }
     send.start()
     try {
@@ -155,6 +154,18 @@ internal class EventPipeline(
       send.cancel()
       throw e
     }
+  }
+
+  /**
+   * A send, called with the lock held. The send clears [sending] itself, in the same step as its
+   * decision not to send again; clearing it on completion only covers a send cancelled before it
+   * ran, which would otherwise keep every later flush waiting on it.
+   */
+  private fun startSending(): Job {
+    val job = scope.launch(start = CoroutineStart.LAZY) { sendUntilDone() }
+    sending = job
+    job.invokeOnCompletion { synchronized(lock) { if (sending === job) sending = null } }
+    return job
   }
 
   private suspend fun sendUntilDone() {

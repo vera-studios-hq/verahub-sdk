@@ -6,6 +6,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
@@ -249,6 +251,40 @@ class OfferViewTest : ApiTest() {
     settle()
     assertEquals(listOf("o-1"), harness.sentViews.map { it["offerId"] })
     harness.client.signOut()
+  }
+
+  /** A flush whose caller is cancelled before its send ran does not hold up the next flush. */
+  @Test
+  fun aFlushCancelledBeforeItsSendRanDoesNotBlockTheNext() = runClientTest {
+    val api = FakeApi()
+    val dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + dispatcher)
+    val session =
+      io.verahub.sdk.internal.Session(
+        VeraHubEnvironment.custom("https://publisher-api.invalid"),
+        "u-1",
+        { "t-1" },
+        api,
+        TestClock(this),
+        testContext,
+        io.verahub.sdk.internal.Log(VeraHubLogLevel.OFF, LogLines()),
+        scope,
+      )
+    val pipeline =
+      io.verahub.sdk.internal.EventPipeline(
+        session,
+        Consent(analytics = true, personalisation = false),
+        scope,
+      )
+    // Runs until it waits for its send, which is queued and not run yet; then it is cancelled.
+    val first = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { pipeline.flush() }
+    first.cancel()
+    settle()
+    assertTrue(api.received("PUT", "/v1/me/consent").isEmpty())
+
+    pipeline.flush()
+    assertEquals(1, api.received("PUT", "/v1/me/consent").size)
+    scope.cancel()
   }
 
   @Test

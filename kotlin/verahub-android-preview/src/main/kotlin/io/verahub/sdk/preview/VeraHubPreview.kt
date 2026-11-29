@@ -22,7 +22,8 @@ import kotlinx.coroutines.CoroutineDispatcher
  * @Preview
  * @Composable
  * fun OfferListPreview() {
- *   OfferList(client = VeraHubPreview().client)
+ *   val preview = remember { VeraHubPreview() }
+ *   OfferList(client = preview.client)
  * }
  * ```
  */

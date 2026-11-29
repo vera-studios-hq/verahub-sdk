@@ -4,15 +4,18 @@ import io.verahub.sdk.BenefitKind
 import io.verahub.sdk.VeraHubEnvironment
 import io.verahub.sdk.VeraHubException
 import io.verahub.sdk.VeraHubException.Kind
-import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
+import java.net.HttpRetryException
+import java.net.MalformedURLException
 import java.net.NoRouteToHostException
-import java.net.SocketException
-import java.net.SocketTimeoutException
+import java.net.ProtocolException
 import java.net.UnknownHostException
+import java.net.UnknownServiceException
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -394,19 +397,31 @@ internal class Session(
         minOf(it, LONGEST_RETRY_AFTER.toULong()).toLong()
       }
 
-    /** A timeout or a lost connection, which another attempt can pass. */
+    /**
+     * A failure no attempt can pass that is not a lost connection: a certificate the device does
+     * not trust, an address that is no URL, a scheme the app's network policy refuses (cleartext),
+     * or an HTTP exchange the transport cannot complete.
+     */
+    private fun isSetupFailure(e: IOException): Boolean =
+      e is SSLHandshakeException ||
+        e is SSLPeerUnverifiedException ||
+        e is MalformedURLException ||
+        e is UnknownServiceException ||
+        e is ProtocolException ||
+        e is HttpRetryException
+
+    /**
+     * A failure of the connection another attempt can pass, such as a timeout or a connection lost
+     * mid-answer; not one that means the host cannot be reached at all.
+     */
     private fun isRetryable(e: IOException): Boolean =
-      e is SocketTimeoutException ||
-        e is EOFException ||
-        (e is SocketException && e !is ConnectException && e !is NoRouteToHostException)
+      !isSetupFailure(e) &&
+        e !is UnknownHostException &&
+        e !is ConnectException &&
+        e !is NoRouteToHostException
 
     private fun connectionError(e: Exception): VeraHubException =
-      if (
-        e is UnknownHostException ||
-          e is SocketTimeoutException ||
-          e is SocketException ||
-          e is EOFException
-      ) {
+      if (e is IOException && !isSetupFailure(e)) {
         VeraHubException(Kind.NO_CONNECTION, "VeraHub cannot be reached: $e", cause = e)
       } else {
         VeraHubException(Kind.UNEXPECTED, "The request failed: ${e.javaClass.name}", cause = e)

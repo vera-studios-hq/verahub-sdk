@@ -251,7 +251,8 @@ fun OfferList(client: VeraHubClient) {
 @Preview
 @Composable
 fun OfferListPreview() {
-  OfferList(VeraHubPreview().client)
+  val preview = remember { VeraHubPreview() }
+  OfferList(preview.client)
 }
 ```
 
@@ -288,7 +289,8 @@ client hold: consent changes go to `updateConsent`, and `.sandbox` is for buildi
 
 ### Offers, holdings, and errors
 
-The calls are `suspend` functions and safe to call from the main thread:
+The calls are `suspend` functions and safe to call from the main thread; the token callback runs
+on a background dispatcher of the client:
 
 ```kotlin
 val feed = client.offers(category = "sports-outdoors")   // a new feed load
@@ -312,7 +314,8 @@ Open a click-out's `url` unaltered in the system browser or a Custom Tab, never 
 Calls throw `VeraHubException`; branch on its `kind`, which has the kinds of the
 [Swift table](#errors) (`VeraHubException.Kind.NO_CONNECTION`, `RATE_LIMITED`, …) and can gain
 new ones in a minor version, so keep an `else` branch. `retryAfter` is a `Duration`. An exception
-your token callback throws is rethrown unchanged. Pass `logLevel = VeraHubLogLevel.INFO` to see
+your token callback throws is rethrown unchanged; a cancellation it throws itself, such as its
+own `withTimeout`, fails the call as `UNEXPECTED`. Pass `logLevel = VeraHubLogLevel.INFO` to see
 what the SDK does in Logcat under the tag `VeraHub`.
 
 ## Versions

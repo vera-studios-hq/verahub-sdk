@@ -89,8 +89,9 @@ internal constructor(
       @JvmField public val MISCONFIGURED: Kind = Kind("MISCONFIGURED")
 
       /**
-       * VeraHub answered something this SDK version does not understand. Quote the request id when
-       * reporting it.
+       * VeraHub answered something this SDK version does not understand, or the request failed in a
+       * way no retry can pass, such as a certificate the device does not trust or a token callback
+       * cancelled by its own timeout. Quote the request id, if there is one, when reporting it.
        */
       @JvmField public val UNEXPECTED: Kind = Kind("UNEXPECTED")
     }
