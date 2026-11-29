@@ -42,7 +42,8 @@ final class PreviewServer: Transport, @unchecked Sendable {
       "X-Request-Id": "preview-\(UUID().uuidString.prefix(8).lowercased())",
     ]
     if status == 429, case .rateLimited(let retryAfter) = reveal {
-      let seconds = retryAfter.isNaN ? 0 : min(max(0, retryAfter), 86_400)
+      // As a deployment sends it: whole seconds, at least 1; at most the day the client takes.
+      let seconds = retryAfter.isNaN ? 1 : min(max(1, retryAfter), 86_400)
       headers["Retry-After"] = String(Int(seconds.rounded(.up)))
     }
     let response = HTTPURLResponse(

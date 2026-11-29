@@ -55,6 +55,7 @@ import VeraHubPreview
       Issue.record("Expected rateLimited, got \(result)")
     } catch let error as VeraHubError {
       #expect(error.kind == .rateLimited)
+      #expect(error.status == 429)
       #expect(error.problemCode == "rate-limited")
       #expect(error.retryAfter == 42)
     }
@@ -78,15 +79,23 @@ import VeraHubPreview
     #expect(clock.waits.filter { $0 == 3 }.count == 2)
   }
 
-  @Test(arguments: [Double.nan, .infinity, -.infinity, -5, 1e300])
-  func anOutOfRangeRetryAfterDoesNotCrashThePreview(retryAfter: Double) async throws {
-    let client = VeraHubPreview(reveal: .rateLimited(retryAfter: retryAfter), latency: 0).client
+  @Test(arguments: [
+    (Double.nan, 1.0), (-.infinity, 1), (-5, 1), (0, 1), (.infinity, 86_400), (1e300, 86_400),
+  ])
+  func anOutOfRangeRetryAfterIsKeptInTheAPIsRange(retryAfter: Double, expected: Double)
+    async throws
+  {
+    let client = VeraHubPreview(
+      userId: "preview-user", consent: Consent(analytics: true, personalisation: true),
+      reveal: .rateLimited(retryAfter: retryAfter), latency: 0, clock: RunawayClock()
+    ).client
     let offer = try #require(try await client.offers().loadNext().first)
     do {
       let result = try await client.reveal(offer.benefits[1])
       Issue.record("Expected rateLimited, got \(result)")
     } catch let error as VeraHubError {
       #expect(error.kind == .rateLimited)
+      #expect(error.retryAfter == expected)
     }
   }
 
