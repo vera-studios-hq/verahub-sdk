@@ -5,8 +5,10 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 ## Layout
 
 - The Swift package sits at the root (`Package.swift`, `Sources/`, `Tests/`), because Swift
-  Package Manager reads the manifest there. The Kotlin SDK goes to `kotlin/` and the TypeScript
-  SDK to `js/`, each ported from the Swift SDK against the same fixtures.
+  Package Manager reads the manifest there. The Kotlin SDK is the Gradle build in `kotlin/`
+  (`verahub-android`, `verahub-android-preview`, and `buildSrc` with the settings they share);
+  the TypeScript SDK goes to `js/`. Each is ported from the Swift SDK against the same fixtures,
+  and a change of behaviour lands in every SDK that has it.
 - `spec/publisher.json`: the publisher spec the SDKs are built against, copied from a
   deployment's public URL. `spec/source.json` names the VeraHub commit it came from, for
   maintainers only: publishers cannot open VeraHub's repository, so release notes link
@@ -18,7 +20,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 ## The spec and the fixtures
 
 - `scripts/sync-spec <commit> [<spec URL>]` copies the spec, records the commit, and rewrites the
-  fixtures and their copy in the preview module (`Sources/VeraHubPreview/Fixtures.swift`). The
+  fixtures and their copies in the preview modules (`Sources/VeraHubPreview/Fixtures.swift` and
+  the Kotlin preview's `Fixtures.kt`). The
   default URL is the development deployment, which serves the newest spec.
 - `scripts/fixtures --check` fails when the fixtures and the spec differ; CI runs it.
 - Build against what the spec states. A route the deployment has not built answers `501`; the
@@ -28,7 +31,10 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 ## Rules for every SDK
 
 - Hand-written, with its own public types; the HTTP and JSON layer is internal, so it can be
-  replaced without changing what apps see. Swift has no third-party dependency.
+  replaced without changing what apps see. Swift has no third-party dependency; Kotlin depends
+  only on the standard library, kotlinx.coroutines, and kotlinx.serialization (its JSON tree, no
+  compiler plugin), at the lowest versions it builds with, which
+  `scripts/check-kotlin-dependencies` checks on the published artifacts.
 - Nothing on disk: no identifiers, events, or response cache. Storage would need publishers to be
   told first.
 - The `VeraHub-Client` header carries exactly `sdk`, `os`, `app`, `build`, `device`, `locale`, and
@@ -53,7 +59,9 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   background runs in background time from Foundation's expiring activity
   (`ProcessInfo.performExpiringActivity`, so no UIKit), asked for only with views to send, and
   given back once: when the send is over, or when the time runs out, which cuts the send off and
-  keeps its views queued. Views queued before analytics consent
+  keeps its views queued. Android has no such grant without a dependency: the Kotlin SDK sends
+  at once when the system reports the app's UI hidden (`onTrimMemory(TRIM_MEMORY_UI_HIDDEN)`).
+  Views queued before analytics consent
   was withdrawn never leave, also when it is given again, and views of a feed load more than 23
   hours old are not counted or sent (the API takes them for 24 hours).
 - Ids from outside (an offer id from a deep link) are one encoded path segment; an id no offer can
@@ -71,13 +79,24 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 - `scripts/check`: the quality gate, as CI runs it (fixtures, shellcheck,
   `swift format lint --strict`, a build with warnings as errors, the tests). Without Swift on
   `PATH` it runs in the official Swift image with Podman or Docker. Run it before every commit.
-- `swift test --filter <Suite>/<test>`: one test.
+  `scripts/check swift` or `scripts/check kotlin` checks one SDK. Kotlin needs a JDK 17 or later
+  and `ANDROID_HOME`; its Gradle `check` runs ktfmt, Android lint, and the tests on the JVM, on
+  virtual time. `kotlin/host-check` is an app on the oldest Kotlin (1.9) and Android Gradle
+  plugin (8.7) the README names, which CI builds against the published artifacts; raise them
+  there and in the README together.
+- `swift test --filter <Suite>/<test>`: one test;
+  `kotlin/gradlew -p kotlin :verahub-android:testDebugUnitTest --tests '<Class>.<test>'` in
+  Kotlin.
 - Untested: CI runs the tests on Linux and macOS 15 only, so the iOS 15 to 17 Foundation (date
   parsing, `URL` strictness) is compiled for but never executed. The background time is tested
   on a stand-in for `performExpiringActivity`: whether iOS grants it at the background transition,
   and how long, is not tested and needs a check on a device; tvOS and visionOS are not built.
+  The Kotlin SDK runs its tests on the JVM: the Android parts (Logcat, the app's version, the
+  background report) are compiled and linted but not run, and whether the send at the background
+  transition finishes before Android freezes the cached app needs a check on a device.
 - Tests against a deployment: set `VERAHUB_API_URL` and `VERAHUB_API_KEY` (a publisher API key of
-  a test app there) and run `swift test --filter VeraHubIntegrationTests`. CI runs them against
+  a test app there) and run `swift test --filter VeraHubIntegrationTests`, or in Kotlin the class
+  `io.verahub.sdk.DeploymentTest` (skipped without them). CI runs them against
   the development deployment, whose seeded test app's key is public on purpose, and against the
   sandbox with the `VERAHUB_SANDBOX_API_KEY` secret; without it, only a pull request passes (forks
   get no secrets). The catalogue test makes a new end user per run and deletes it, so runs never
@@ -96,6 +115,10 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   merge, then run the Release workflow on `main` with the version. It checks both, that the tag
   is new, and that CI passed on the commit, tags it, and publishes the release with notes linking
   the spec at the tag.
+- The Kotlin SDK's version is `verahub.version` in `kotlin/gradle.properties`, which the artifacts
+  carry, and `VeraHubClient.SDK_VERSION`, which it names to VeraHub; a test keeps them equal. Its
+  release to Maven Central is not set up yet: until then the artifacts are built into a local
+  Maven repository (README).
 - The version's section of `CHANGELOG.md` becomes its release notes, with wrapped lines joined. It
   is written for publishers and never refers to VeraHub's repository (an issue, a pull request, a
   commit); the Release workflow refuses notes that do. Code in it is fenced.
