@@ -183,8 +183,8 @@ subsystem `io.verahub.sdk`. Logs never contain a token or a code.
 ## Versions
 
 The SDKs use semantic versioning. Swift releases are tagged `x.y.z`; the other SDKs' tags carry a
-prefix (`android-x.y.z`), which Swift Package Manager ignores. Each release names the publisher
-spec it was built against: `spec/source.json` in the repository, and the release notes.
+prefix (`android-x.y.z`), which Swift Package Manager ignores. Each release was built against the
+publisher API specification in `spec/publisher.json` at its tag, which its release notes link.
 
 ## Licence
 
