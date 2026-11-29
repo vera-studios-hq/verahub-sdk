@@ -20,8 +20,8 @@ import Testing
     #expect(
       Spec.publisher.violations(
         method: "GET", rawPath: "/v1/me/offers/o-1",
-        query: ["benefitKinds": ["coupon"], "feedId": ["f-1"]], body: nil
-      ) == ["GET /v1/me/offers/{offerId}: query parameter feedId is not in the spec"])
+        query: ["benefitKinds": ["coupon"], "sort": ["new"]], body: nil
+      ) == ["GET /v1/me/offers/{offerId}: query parameter sort is not in the spec"])
   }
 
   @Test func aMissingRequiredQueryParameterIsAViolation() {

@@ -51,24 +51,32 @@ enum Deployment {
 let userA = "sdk-test-a"
 let userB = "sdk-test-b"
 
-/// Runs `body`, and passes with a note when the deployment answers `501`: the route is in the
-/// spec but not built there yet.
+/// The publisher spec the SDK is built against, `spec/publisher.json`; read only.
+nonisolated(unsafe) let committedSpec: [String: Any] = {
+  let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+  let data = try! Data(contentsOf: root.appendingPathComponent("spec/publisher.json"))
+  return try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+}()
+
+/// Runs `body`, and passes with a note when the deployment answers `501` for a route (`GET
+/// /v1/me/offers`) whose `501` the spec still documents: it is not built there yet. Once the
+/// spec drops it, a `501` fails.
 func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
   do {
     try await body()
   } catch let error as VeraHubError where error.status == 501 {
+    let parts = route.split(separator: " ", maxSplits: 1).map(String.init)
+    let paths = committedSpec["paths"] as? [String: [String: Any]]
+    let operation = paths?[parts[1]]?[parts[0].lowercased()] as? [String: Any]
+    guard (operation?["responses"] as? [String: Any])?["501"] != nil else { throw error }
     print("◇ \(route) is not built on \(Deployment.url!.host ?? "") yet (501); not tested.")
   }
 }
 
 @Suite(.enabled(if: Deployment.configured), .serialized) struct DeploymentTests {
   @Test func theDeploymentServesTheSpecTheseFixturesCameFrom() async throws {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent()
-    let committed =
-      try JSONSerialization.jsonObject(
-        with: Data(contentsOf: root.appendingPathComponent("spec/publisher.json")))
-      as! [String: Any]
+    let committed = committedSpec
     let (data, _) = try await URLSession.shared.data(
       from: Deployment.url!.appendingPathComponent("v1/openapi.json"))
     let served = try JSONSerialization.jsonObject(with: data) as! [String: Any]
@@ -141,6 +149,9 @@ func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
     #expect(error?.requestId != nil)
   }
 
+  /// The seeded test catalogue, as an app walks it: categories, every page of offers, an offer's
+  /// detail from the list, a reveal of each of its coupons, and the holdings. The user has no
+  /// country, so the app's default country decides the offers.
   @Test func theCatalogueCanBeBrowsedAndACouponRevealed() async throws {
     let client = Deployment.client(userA)
     try await whereBuilt("GET /v1/me/categories") {
@@ -153,18 +164,40 @@ func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
       while await !offers.isComplete { all += try await offers.loadNext() }
       #expect(!all.isEmpty)
       #expect(Set(all.map(\.id)).count == all.count)
+      #expect(Set(all.compactMap(\.feedId)).count == 1)
       let offer = try #require(all.first { !$0.benefits.isEmpty })
       let detail = try await client.offerDetail(for: offer)
       #expect(detail.offer.id == offer.id)
+      #expect(detail.offer.feedId == offer.feedId)
+      #expect(try await client.offerDetail(offerId: offer.id).offer.id == offer.id)
+      var held: Set<String> = []
       try await whereBuilt("POST /v1/me/benefits/{benefitId}/reveal") {
-        let result = try await client.reveal(offer.benefits[0])
-        if let holding = result.holding {
-          #expect(holding.coupon?.code.isEmpty == false)
+        for benefit in detail.offer.benefits {
+          let result = try await client.reveal(benefit)
+          if let holding = result.holding {
+            #expect(holding.benefitId == benefit.id)
+            #expect(holding.coupon?.code.isEmpty == false)
+            #expect(holding.clickOut != nil)
+            held.insert(holding.id)
+          }
+          // A second reveal gives no new holding: the same one, or a cooldown.
+          let again = try await client.reveal(benefit)
+          switch (result, again) {
+          case (.unavailable, _): break
+          case (_, .alreadyHeld(let holding, _)), (_, .cooldown(let holding, _)):
+            #expect(holding.benefitId == benefit.id)
+          default: Issue.record("A second reveal of \(benefit.id) answered \(again)")
+          }
         }
+        #expect(!held.isEmpty, "No coupon of the test offer could be revealed")
       }
-    }
-    try await whereBuilt("GET /v1/me/holdings") {
-      _ = try await client.holdings().loadNext()
+      try await whereBuilt("GET /v1/me/holdings") {
+        let holdings = client.holdings()
+        var entries: [HoldingEntry] = []
+        while await !holdings.isComplete { entries += try await holdings.loadNext() }
+        #expect(held.isSubset(of: Set(entries.map(\.id))))
+        #expect(entries.allSatisfy { $0.holding.coupon != nil })
+      }
     }
   }
 }

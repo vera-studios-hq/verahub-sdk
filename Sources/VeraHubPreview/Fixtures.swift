@@ -61,14 +61,6 @@ let fixtures: [String: String] = [
   "detail": "This benefit is not available."
 }
 """#,
-  "problems/not-implemented": #"""
-{
-  "type": "about:blank",
-  "title": "Not Implemented",
-  "status": 501,
-  "detail": "This route is specified but not built yet."
-}
-"""#,
   "problems/offer-not-found": #"""
 {
   "type": "/problems/offer-not-found",
@@ -208,7 +200,7 @@ let fixtures: [String: String] = [
       "occurredAt": "2026-11-23T09:30:12.480Z",
       "properties": {
         "offerId": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-        "feedId": "019a8f30-1e44-7c09-b2a8-5d6f3e9c1a27"
+        "feedId": "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"
       }
     }
   ]
@@ -524,7 +516,7 @@ let fixtures: [String: String] = [
       ]
     }
   ],
-  "feedId": "019a8f30-1e44-7c09-b2a8-5d6f3e9c1a27",
+  "feedId": "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc",
   "nextCursor": "ctGx6vAiExQejJZ4oloF3GzuLrMw"
 }
 """#,

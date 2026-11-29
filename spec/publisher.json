@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "VeraHub publisher API",
-    "description": "The API publishers' backends and apps call. Preview: it may still change, with notice, and a route whose feature is not built yet answers `501`.\n\nPaths under `/v1/me` answer browsers on any origin (CORS, without credentials), so apps in a web view can call them: they accept `Authorization`, `Content-Type`, `VeraHub-Client`, and `VeraHub-Expected-User` and expose `Retry-After` and `X-Request-Id`. Every other path sends no CORS headers, so an API key never works from a browser. A preflight (`OPTIONS`) anywhere under `/v1/me` answers `204` for the methods `GET`, `HEAD`, `PUT`, `PATCH`, `POST`, and `DELETE`, cacheable for 7200 seconds (browsers cap it lower). Every response under `/v1/me` belongs to one user and carries `Cache-Control: private, no-store`.\n\nEvery response carries `X-Request-Id`, preflights and unreadable bodies included; only a request whose URL cannot be decoded is refused with `400` before it gets one. The id is the `X-Request-Id` the request sent, when it is 1 to 128 letters, digits, `_`, `.`, `:`, or `-`, and a new id otherwise. Browsers cannot send it: it is not an allowed CORS header. Quote it when reporting a problem.\n\nA request with a body field or a query parameter its operation does not define is refused with `400` `request-invalid`; request schemas say so with `additionalProperties: false`. Responses may gain fields: ignore those you do not know. An optional field without a value is left out, in requests and responses, never sent as `null`; only the deprecated `GET /v1/api-keys/{apiKeyId}` still answers `null` until it is removed.\n\nRequests are rate-limited: per API key on paths outside `/v1/me`, per user on paths under it, with lower limits of their own for `POST /v1/user-tokens` (per publisher app) and reveals (per user). A request whose credential is refused counts against its address, never against a valid credential sent from there; over that limit, a refused credential is answered `429` instead of `401`, so check the key or token. Over a limit, a request gets `429` `rate-limited` with `Retry-After` in seconds. The limits are not part of the compatibility promise.",
+    "description": "The API publishers' backends and apps call. Preview: it may still change, with notice, and a route whose feature is not built yet answers `501`.\n\nPaths under `/v1/me` answer browsers on any origin (CORS, without credentials), so apps in a web view can call them: they accept `Authorization`, `Content-Type`, `VeraHub-Client`, and `VeraHub-Expected-User` and expose `Retry-After` and `X-Request-Id`. Every other path sends no CORS headers, so an API key never works from a browser. A preflight (`OPTIONS`) anywhere under `/v1/me` answers `204` for the methods `GET`, `HEAD`, `PUT`, `PATCH`, `POST`, and `DELETE`, cacheable for 7200 seconds (browsers cap it lower). Every response under `/v1/me` belongs to one user and carries `Cache-Control: private, no-store`.\n\nEvery response carries `X-Request-Id`, preflights and unreadable bodies included; only a request whose URL cannot be decoded is refused with `400` before it gets one. The id is the `X-Request-Id` the request sent, when it is 1 to 128 letters, digits, `_`, `.`, `:`, or `-`, and a new id otherwise. Browsers cannot send it: it is not an allowed CORS header. Quote it when reporting a problem.\n\nA request with a body field or a query parameter its operation does not define is refused with `400` `request-invalid`; request schemas say so with `additionalProperties: false`. Responses may gain fields: ignore those you do not know. An optional field without a value is left out, in requests and responses, never sent as `null`.\n\nRequests are rate-limited: per API key on paths outside `/v1/me`, per user on paths under it, with lower limits of their own for `POST /v1/user-tokens` (per publisher app) and reveals (per user). A request whose credential is refused counts against its address, never against a valid credential sent from there; over that limit, a refused credential is answered `429` instead of `401`, so check the key or token. Over a limit, a request gets `429` `rate-limited` with `Retry-After` in seconds. The limits are not part of the compatibility promise.",
     "version": "1"
   },
   "servers": [
     {
-      "url": "https://publisher-api.dev.verahub.io"
+      "url": "https://publisher-api.sandbox.verahub.io"
     }
   ],
   "security": [
@@ -16,143 +16,6 @@
     }
   ],
   "paths": {
-    "/v1/api-keys/{apiKeyId}": {
-      "get": {
-        "deprecated": true,
-        "operationId": "getApiKey",
-        "parameters": [
-          {
-            "name": "apiKeyId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiKey"
-                },
-                "example": {
-                  "id": "019a8e71-2f60-7c3b-8d14-9a5e7b2c4f03",
-                  "name": "Backend production",
-                  "displayHint": "verahub_sk_...MYPq",
-                  "createdAt": "2026-11-02T14:05:00.000Z",
-                  "lastUsedAt": "2026-11-23T09:00:00.000Z",
-                  "revokedAt": null
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request: `request-invalid`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "request-invalid": {
-                    "$ref": "#/components/examples/request-invalid"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized: `publisher-api-key-invalid`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "publisher-api-key-invalid": {
-                    "$ref": "#/components/examples/publisher-api-key-invalid"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found: `publisher-api-key-not-found`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "publisher-api-key-not-found": {
-                    "$ref": "#/components/examples/publisher-api-key-not-found"
-                  }
-                }
-              }
-            }
-          },
-          "414": {
-            "description": "URI Too Long.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "path-parameter-too-long": {
-                    "$ref": "#/components/examples/path-parameter-too-long"
-                  }
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests: `rate-limited`.",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "rate-limited": {
-                    "$ref": "#/components/examples/rate-limited"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "internal-server-error": {
-                    "$ref": "#/components/examples/internal-server-error"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "summary": "Get one of your app's API keys. Deprecated: this route leaves the API"
-      }
-    },
     "/v1/user-tokens": {
       "post": {
         "operationId": "createUserToken",
@@ -1185,7 +1048,7 @@
                       ]
                     }
                   ],
-                  "feedId": "019a8f30-1e44-7c09-b2a8-5d6f3e9c1a27",
+                  "feedId": "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc",
                   "nextCursor": "ctGx6vAiExQejJZ4oloF3GzuLrMw"
                 }
               }
@@ -1314,26 +1177,6 @@
                 "$ref": "#/components/headers/UserCacheControl"
               }
             }
-          },
-          "501": {
-            "description": "Not Implemented.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "not-implemented": {
-                    "$ref": "#/components/examples/not-implemented"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
           }
         },
         "summary": "List the offers for the user, in VeraHub's order: every offer with at least one benefit of the requested kinds that the user can get now",
@@ -1373,6 +1216,17 @@
                   "coupon"
                 ]
               }
+            }
+          },
+          {
+            "name": "feedId",
+            "required": false,
+            "in": "query",
+            "description": "The `feedId` of the list the user opened the offer from, when they did. Pass it as the list returned it; one that is too old or not this user's is ignored, never refused.",
+            "schema": {
+              "description": "The `feedId` of the list the user opened the offer from, when they did. Pass it as the list returned it; one that is too old or not this user's is ignored, never refused.",
+              "type": "string",
+              "maxLength": 64
             }
           },
           {
@@ -1676,26 +1530,6 @@
                 "$ref": "#/components/headers/UserCacheControl"
               }
             }
-          },
-          "501": {
-            "description": "Not Implemented.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "not-implemented": {
-                    "$ref": "#/components/examples/not-implemented"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
           }
         },
         "summary": "Get one listed offer and, beside it, what belongs to the user: when each benefit can be revealed, where a tap leads, and what they hold from it",
@@ -1920,26 +1754,6 @@
                 "examples": {
                   "internal-server-error": {
                     "$ref": "#/components/examples/internal-server-error"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
-          },
-          "501": {
-            "description": "Not Implemented.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "not-implemented": {
-                    "$ref": "#/components/examples/not-implemented"
                   }
                 }
               }
@@ -2189,26 +2003,6 @@
                 "$ref": "#/components/headers/UserCacheControl"
               }
             }
-          },
-          "501": {
-            "description": "Not Implemented.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "not-implemented": {
-                    "$ref": "#/components/examples/not-implemented"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
           }
         },
         "summary": "List what the user holds, newest first, expired holdings included: the only way to codes from offers that are no longer listed",
@@ -2238,7 +2032,7 @@
                     "occurredAt": "2026-11-23T09:30:12.480Z",
                     "properties": {
                       "offerId": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-                      "feedId": "019a8f30-1e44-7c09-b2a8-5d6f3e9c1a27"
+                      "feedId": "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"
                     }
                   }
                 ]
@@ -2434,50 +2228,6 @@
   },
   "components": {
     "schemas": {
-      "ApiKey": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "displayHint": {
-            "type": "string",
-            "description": "The key's prefix and last 4 characters, e.g. `verahub_sk_...MYPq`."
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastUsedAt": {
-            "description": "When the key last authenticated a request, to the hour.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "revokedAt": {
-            "description": "When the key was revoked; it authenticates nothing since.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "displayHint",
-          "createdAt",
-          "lastUsedAt",
-          "revokedAt"
-        ]
-      },
       "Benefit": {
         "type": "object",
         "properties": {
@@ -3262,7 +3012,8 @@
           },
           "feedId": {
             "type": "string",
-            "description": "This feed load's id, the same on every page of it. Offer views name it (`POST /v1/me/events`); a new load from the first page gets a new one."
+            "maxLength": 64,
+            "description": "This feed load's id, the same on every page of it. Offer views name it (`POST /v1/me/events`), and so does the offer's detail opened from this list; a new load from the first page gets a new one. Opaque: do not parse it, and keep it no longer than the list it came with (24 hours at most)."
           },
           "nextCursor": {
             "description": "Pass as `cursor` for the next page; absent on the last page. Opaque: do not build or store it.",
@@ -3566,15 +3317,6 @@
           "detail": "This benefit is not available."
         }
       },
-      "not-implemented": {
-        "summary": "This route is specified but not built yet.",
-        "value": {
-          "type": "about:blank",
-          "title": "Not Implemented",
-          "status": 501,
-          "detail": "This route is specified but not built yet."
-        }
-      },
       "offer-not-found": {
         "summary": "No such offer is listed for this user.",
         "value": {
@@ -3602,16 +3344,6 @@
           "title": "Unauthorized",
           "status": 401,
           "detail": "A valid publisher API key is required in the Authorization header: Bearer <key>."
-        }
-      },
-      "publisher-api-key-not-found": {
-        "summary": "No such publisher API key.",
-        "value": {
-          "type": "/problems/publisher-api-key-not-found",
-          "code": "publisher-api-key-not-found",
-          "title": "Not Found",
-          "status": 404,
-          "detail": "No such publisher API key."
         }
       },
       "quota-reached": {
