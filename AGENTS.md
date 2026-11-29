@@ -129,3 +129,18 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 - The version's section of `CHANGELOG.md` becomes its release notes, with wrapped lines joined. It
   is written for publishers and never refers to VeraHub's repository (an issue, a pull request, a
   commit); the Release workflow refuses notes that do. Code in it is fenced.
+
+## What the repository enforces
+
+- `main` takes changes only through pull requests whose `required` check passed (the CI job that
+  needs every other job); no one pushes to it directly, force-pushes, or deletes it.
+- The Release workflow's job runs in the `release` environment. Each run waits for an operator's
+  approval; agents never approve one. The environment accepts runs on `main` only, so a branch
+  with its own copy of the workflow cannot release.
+- Tags: only the deploy key `release`, whose private key is the environment's
+  `RELEASE_DEPLOY_KEY` secret, may create one; no one may move or delete one. The repository has
+  no other deploy key, because a ruleset lets every deploy key bypass it. Releases are immutable:
+  a published release's tag and assets never change, and a version once released is never
+  released again, also after deleting it.
+- Repository administrators can still change these settings; a change of them is shown to the
+  operator before it is made.

@@ -2,6 +2,11 @@ name: Release
 
 # Tags a Swift SDK release and publishes it as a GitHub release, whose notes link the publisher
 # spec the release was built against, at the release's tag. Swift Package Manager reads the tag.
+#
+# The job runs in the `release` environment: an operator approves each run, and the environment
+# accepts `main` only, whatever this file says on another ref. Tag rulesets refuse every tag
+# push except with the deploy key, which only this environment holds, and refuse every move or
+# deletion of a tag; releases are immutable.
 
 on:
   workflow_dispatch:
@@ -16,10 +21,14 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    environment: release
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The only key the tag rulesets let create a tag; the push below uses it.
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - name: Check the version and write the notes
         env:
           VERSION: ${{ inputs.version }}
@@ -82,8 +91,16 @@ jobs:
             state=success
           fi
           [[ "$state" == "success" ]] || { echo "::error::CI has not passed on $GITHUB_SHA ($state)"; exit 1; }
-      - name: Tag and publish
+      - name: Tag with the release deploy key
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          git tag "$VERSION" "$GITHUB_SHA"
+          git push origin "refs/tags/$VERSION"
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md
+        # --verify-tag: the release only names the tag pushed above and never creates one.
+        run: gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file notes.md
