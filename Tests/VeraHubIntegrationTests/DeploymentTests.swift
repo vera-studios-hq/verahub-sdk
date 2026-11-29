@@ -186,6 +186,7 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
           case (.unavailable, _): break
           case (_, .alreadyHeld(let holding, _)), (_, .cooldown(let holding, _)):
             #expect(holding.benefitId == benefit.id)
+            #expect(holding.id == result.holding?.id)
           default: Issue.record("A second reveal of \(benefit.id) answered \(again)")
           }
         }
