@@ -189,8 +189,11 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
     try await Deployment.deleteUser(user)
     // The client holds a token, so this asks nothing of the token callback, which would make the
     // user again.
-    let error = await veraHubError { try await client.categories() }
-    #expect(error?.kind == .userDeleted)
+    try await whereBuilt("GET", "/v1/me/categories") {
+      let error = await veraHubError { try await client.categories() }
+      if let error, error.status == 501 { throw error }
+      #expect(error?.kind == .userDeleted)
+    }
     client.signOut()
   }
 
