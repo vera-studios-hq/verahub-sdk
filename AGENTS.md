@@ -74,7 +74,7 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 - Untested: CI runs the tests on Linux and macOS 15 only, so the iOS 15 to 17 Foundation (date
   parsing, `URL` strictness) is compiled for but never executed. The background time is tested
   on a stand-in for `performExpiringActivity`: whether iOS grants it at the background transition,
-  and how long, is checked on a device only; tvOS and visionOS are not built.
+  and how long, is not tested and needs a check on a device; tvOS and visionOS are not built.
 - Tests against a deployment: set `VERAHUB_API_URL` and `VERAHUB_API_KEY` (a publisher API key of
   a test app there) and run `swift test --filter VeraHubIntegrationTests`. CI runs them against
   the development deployment, whose seeded test app's key is public on purpose, and against the
