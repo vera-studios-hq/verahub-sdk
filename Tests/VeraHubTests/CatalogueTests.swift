@@ -23,7 +23,7 @@ import Testing
     #expect(offer.benefits[0].kind == .coupon)
     #expect(offer.benefits[0].endsAt == date("2027-03-31T21:59:59.000Z"))
     #expect(offer.benefits[1].conditions == nil)
-    #expect(offer.feedId == "019a8f30-1e44-7c09-b2a8-5d6f3e9c1a27")
+    #expect(offer.feedId == "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc")
   }
 
   @Test func offerDetailReadsTheDetailFixtureAndKeepsTheFeedLoad() async throws {
@@ -38,6 +38,10 @@ import Testing
 
     #expect(detail.offer.title == "25 % auf Wanderschuhe")
     #expect(detail.offer.feedId == offer.feedId)
+    // The detail names the feed load it was opened from, so opens trace back to the list.
+    #expect(
+      api.received("GET", "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")[0]
+        .query["feedId"] == ["AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"])
     let first = try #require(detail.user(of: detail.offer.benefits[0]))
     #expect(first.nextRevealAt == date("2026-12-23T09:30:00.000Z"))
     #expect(
@@ -56,6 +60,9 @@ import Testing
     let detail = try await makeClient(api).offerDetail(
       offerId: "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")
     #expect(detail.offer.feedId == nil)
+    #expect(
+      api.received("GET", "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")[0]
+        .query["feedId"] == nil)
   }
 
   @Test func categoriesReadTheCategoryFixture() async throws {

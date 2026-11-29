@@ -31,7 +31,7 @@ import VeraHub
     let results: [RevealResult] = []
     let reasons: [RevealUnavailableReason] = [.soldOut]
     let errors: [VeraHubError] = []
-    let errorKinds: [VeraHubError.Kind] = [.listExpired]
+    let errorKinds: [VeraHubError.Kind] = [.listExpired, .rateLimited]
     let environments: [VeraHubEnvironment] = [.sandbox]
     let levels: [VeraHubLogLevel] = [.off]
     let consents: [Consent] = []
@@ -63,6 +63,6 @@ import VeraHub
     total += consents.count
     total += lists.count
     total += clients.count
-    #expect(total == 5)
+    #expect(total == 6)
   }
 }

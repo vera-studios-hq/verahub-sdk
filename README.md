@@ -141,7 +141,8 @@ Calls throw `VeraHubError`; branch on its `kind`:
 | Kind                 | What happened                                                         |
 | -------------------- | --------------------------------------------------------------------- |
 | `noConnection`       | The device is offline.                                                |
-| `serviceUnavailable` | VeraHub cannot answer now, also after retrying.                       |
+| `serviceUnavailable` | VeraHub cannot answer now, also after retrying; see `retryAfter`.     |
+| `rateLimited`        | Too many requests in a short time; try again after `retryAfter`.      |
 | `signedOut`          | The client was signed out; create a new one.                          |
 | `userDeleted`        | Your backend deleted the user at VeraHub.                             |
 | `userMismatch`       | The token callback returned a token of another user; nothing shown.   |
@@ -153,6 +154,11 @@ Calls throw `VeraHubError`; branch on its `kind`:
 
 Its `message` is for developers; show users your own words. An error your token callback throws
 is rethrown unchanged. A reveal that gives no code is a result, not an error.
+
+The SDK waits out a `Retry-After` of up to 10 seconds itself. A longer one fails the call at once,
+and the error's `retryAfter` says how many seconds to wait. After many reveals in a short time
+the kind is `rateLimited` and the wait can be up to a minute, so tell the user when they can try
+again.
 
 To see what the SDK does, pass `logLevel: .info` (or `.debug`) and filter the console for the
 subsystem `io.verahub.sdk`. Logs never contain a token or a code.

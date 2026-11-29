@@ -14,8 +14,13 @@ public struct VeraHubError: Error, Sendable, CustomStringConvertible {
 
     /// The device has no connection to the internet. Try again once it has.
     public static let noConnection = Kind(name: "noConnection")
-    /// VeraHub cannot answer right now, also after retrying. Try again later.
+    /// VeraHub cannot answer right now, also after retrying. Try again later, after
+    /// ``VeraHubError/retryAfter`` when it is set.
     public static let serviceUnavailable = Kind(name: "serviceUnavailable")
+    /// VeraHub is limiting requests, such as reveals tapped many times in a short time. Try
+    /// again after ``VeraHubError/retryAfter``. A token VeraHub refuses again and again is
+    /// limited too; the message says so.
+    public static let rateLimited = Kind(name: "rateLimited")
     /// The client was signed out with ``VeraHubClient/signOut()``. Create a new one.
     public static let signedOut = Kind(name: "signedOut")
     /// The user no longer exists at VeraHub: your backend deleted them. Create a new client
@@ -50,21 +55,26 @@ public struct VeraHubError: Error, Sendable, CustomStringConvertible {
   public let status: Int?
   /// The problem code VeraHub answered with, if any.
   public let problemCode: String?
+  /// How many seconds VeraHub asked to wait before trying again, if its last answer named a
+  /// wait (at most a day): after too many reveals in a short time, it can be up to a minute.
+  public let retryAfter: TimeInterval?
 
   init(
     _ kind: Kind, _ message: String, requestId: String? = nil, status: Int? = nil,
-    problemCode: String? = nil
+    problemCode: String? = nil, retryAfter: TimeInterval? = nil
   ) {
     self.kind = kind
     self.message = message
     self.requestId = requestId
     self.status = status
     self.problemCode = problemCode
+    self.retryAfter = retryAfter
   }
 
   public var description: String {
     var text = "VeraHubError.\(kind): \(message)"
     if let status { text += " (status \(status)" + (problemCode.map { ", \($0)" } ?? "") + ")" }
+    if let retryAfter { text += " (retry after \(Int(retryAfter)) s)" }
     if let requestId { text += " [request \(requestId)]" }
     return text
   }

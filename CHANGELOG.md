@@ -8,8 +8,11 @@ Each version names the publisher spec it was built against: the VeraHub commit i
 The first preview of the Swift SDK, to build screens on sample data.
 
 - `VeraHubClient` for one end user: offers by feed load and category, categories, the offer
-  detail, coupon reveal with its result, and holdings, each list paged by the SDK.
+  detail, coupon reveal with its result, and holdings, each list paged by the SDK. The detail of
+  an offer from a list names its feed load, so the app does not carry the `feedId`.
 - The user token from your callback, refreshed once when it expires; every request names the
   user, so a token of another user is refused.
 - Offer views from `offerBecameVisible(_:)` and `offerBecameHidden(_:)`, with consent.
+- Errors name the wait VeraHub asked for (`retryAfter`). Too many requests in a short time, such
+  as reveals, are the kind `rateLimited`.
 - `VeraHubPreview`: a client on sample data, with no network and no backend.

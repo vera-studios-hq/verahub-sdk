@@ -36,6 +36,18 @@ enum Deployment {
     let body: String
   }
 
+  /// Deletes the end user at VeraHub, as a publisher's backend does.
+  static func deleteUser(_ userId: String) async throws {
+    var request = URLRequest(url: url!.appendingPathComponent("v1/users/\(userId)"))
+    request.httpMethod = "DELETE"
+    request.setValue("Bearer \(key!)", forHTTPHeaderField: "Authorization")
+    let (data, response) = try await URLSession.shared.data(for: request)
+    let status = (response as! HTTPURLResponse).statusCode
+    guard status == 204 else {
+      throw TokenFailed(status: status, body: String(decoding: data, as: UTF8.self))
+    }
+  }
+
   static func client(
     _ userId: String, consent: Consent = Consent(analytics: true, personalisation: true)
   )
@@ -47,28 +59,47 @@ enum Deployment {
   }
 }
 
-/// Fixed end users of the test app, so runs do not create new ones.
+/// Fixed end users of the test app, for the tests that reveal nothing, so runs do not create new
+/// ones. The catalogue test makes its own user per run, so concurrent runs never share its reveal
+/// limit, and deletes it.
 let userA = "sdk-test-a"
 let userB = "sdk-test-b"
 
-/// Runs `body`, and passes with a note when the deployment answers `501`: the route is in the
-/// spec but not built there yet.
-func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
+/// The publisher spec the SDK is built against, `spec/publisher.json`; read only.
+nonisolated(unsafe) let committedSpec: [String: Any] = {
+  let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+  let data = try! Data(contentsOf: root.appendingPathComponent("spec/publisher.json"))
+  return try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+}()
+
+/// A `501` for a route whose spec documents none.
+struct UndocumentedNotImplemented: Error {
+  let route: String
+  let error: VeraHubError
+}
+
+/// Runs `body`, and passes with a note when the deployment answers `501` for a route whose
+/// `501` the spec still documents: it is not built there yet. Once the spec drops it, a `501`
+/// fails.
+func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Void) async throws {
   do {
     try await body()
   } catch let error as VeraHubError where error.status == 501 {
-    print("◇ \(route) is not built on \(Deployment.url!.host ?? "") yet (501); not tested.")
+    let paths = committedSpec["paths"] as? [String: [String: Any]]
+    let operation = paths?[path]?[method.lowercased()] as? [String: Any]
+    // Thrown as its own type, so an enclosing `whereBuilt` does not judge it by its route.
+    guard (operation?["responses"] as? [String: Any])?["501"] != nil else {
+      throw UndocumentedNotImplemented(route: "\(method) \(path)", error: error)
+    }
+    let host = Deployment.url!.host ?? ""
+    print("◇ \(method) \(path) is not built on \(host) yet (501); not tested.")
   }
 }
 
 @Suite(.enabled(if: Deployment.configured), .serialized) struct DeploymentTests {
   @Test func theDeploymentServesTheSpecTheseFixturesCameFrom() async throws {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent()
-    let committed =
-      try JSONSerialization.jsonObject(
-        with: Data(contentsOf: root.appendingPathComponent("spec/publisher.json")))
-      as! [String: Any]
+    let committed = committedSpec
     let (data, _) = try await URLSession.shared.data(
       from: Deployment.url!.appendingPathComponent("v1/openapi.json"))
     let served = try JSONSerialization.jsonObject(with: data) as! [String: Any]
@@ -120,7 +151,7 @@ func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
       _ = try await session.data(.get("consent"))
     }
     #expect(error?.kind == .userMismatch)
-    try await whereBuilt("GET /v1/me/holdings") {
+    try await whereBuilt("GET", "/v1/me/holdings") {
       let error = await veraHubError {
         try await client.holdings().loadNext()
       }
@@ -141,30 +172,79 @@ func whereBuilt(_ route: String, _ body: () async throws -> Void) async throws {
     #expect(error?.requestId != nil)
   }
 
+  /// The seeded test catalogue, as an app walks it: categories, every page of offers, an offer's
+  /// detail from the list and by id, a reveal of each of its coupons, and the holdings. The user is
+  /// new and has no country, so every coupon gives a new code, and the app's default country
+  /// decides the offers. Their deletion ends the walk, also when it fails.
   @Test func theCatalogueCanBeBrowsedAndACouponRevealed() async throws {
-    let client = Deployment.client(userA)
-    try await whereBuilt("GET /v1/me/categories") {
+    let user = "sdk-run-\(UUID().uuidString.prefix(8).lowercased())"
+    let client = Deployment.client(user)
+    do {
+      try await walkTheCatalogue(client)
+    } catch {
+      client.signOut()
+      try? await Deployment.deleteUser(user)
+      throw error
+    }
+    try await Deployment.deleteUser(user)
+    // The client holds a token, so this asks nothing of the token callback, which would make the
+    // user again.
+    try await whereBuilt("GET", "/v1/me/categories") {
+      let error = await veraHubError { try await client.categories() }
+      if let error, error.status == 501 { throw error }
+      #expect(error?.kind == .userDeleted)
+    }
+    client.signOut()
+  }
+
+  private func walkTheCatalogue(_ client: VeraHubClient) async throws {
+    try await whereBuilt("GET", "/v1/me/categories") {
       let categories = try await client.categories()
       #expect(!categories.isEmpty)
     }
-    try await whereBuilt("GET /v1/me/offers") {
+    try await whereBuilt("GET", "/v1/me/offers") {
       let offers = client.offers()
       var all: [Offer] = []
       while await !offers.isComplete { all += try await offers.loadNext() }
       #expect(!all.isEmpty)
       #expect(Set(all.map(\.id)).count == all.count)
+      #expect(Set(all.compactMap(\.feedId)).count == 1)
       let offer = try #require(all.first { !$0.benefits.isEmpty })
-      let detail = try await client.offerDetail(for: offer)
-      #expect(detail.offer.id == offer.id)
-      try await whereBuilt("POST /v1/me/benefits/{benefitId}/reveal") {
-        let result = try await client.reveal(offer.benefits[0])
-        if let holding = result.holding {
-          #expect(holding.coupon?.code.isEmpty == false)
-        }
+      try await whereBuilt("GET", "/v1/me/offers/{offerId}") {
+        let detail = try await client.offerDetail(for: offer)
+        #expect(detail.offer.id == offer.id)
+        #expect(detail.offer.feedId == offer.feedId)
+        #expect(try await client.offerDetail(offerId: offer.id).offer.id == offer.id)
       }
-    }
-    try await whereBuilt("GET /v1/me/holdings") {
-      _ = try await client.holdings().loadNext()
+      var held: Set<String> = []
+      try await whereBuilt("POST", "/v1/me/benefits/{benefitId}/reveal") {
+        for benefit in offer.benefits {
+          let result = try await client.reveal(benefit)
+          guard case .revealed(let holding, _) = result else {
+            Issue.record("The first reveal of \(benefit.id) for a new user answered \(result)")
+            continue
+          }
+          #expect(holding.benefitId == benefit.id)
+          #expect(holding.coupon?.code.isEmpty == false)
+          #expect(holding.clickOut != nil)
+          held.insert(holding.id)
+          // A second reveal gives no new holding: the same one, or a cooldown.
+          let again = try await client.reveal(benefit)
+          switch again {
+          case .alreadyHeld(let second, _), .cooldown(let second, _):
+            #expect(second.id == holding.id)
+          default: Issue.record("A second reveal of \(benefit.id) answered \(again)")
+          }
+        }
+        #expect(!held.isEmpty, "The test offer has no coupon")
+      }
+      try await whereBuilt("GET", "/v1/me/holdings") {
+        let holdings = client.holdings()
+        var entries: [HoldingEntry] = []
+        while await !holdings.isComplete { entries += try await holdings.loadNext() }
+        #expect(Set(entries.map(\.id)) == held)
+        #expect(entries.allSatisfy { $0.holding.coupon != nil })
+      }
     }
   }
 }

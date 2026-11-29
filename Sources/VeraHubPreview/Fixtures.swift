@@ -12,6 +12,30 @@ let fixtures: [String: String] = [
   "detail": "No such benefit."
 }
 """#,
+  "problems/body-charset-unsupported": #"""
+{
+  "type": "about:blank",
+  "title": "Unsupported Media Type",
+  "status": 415,
+  "detail": "unsupported charset \"LATIN1\""
+}
+"""#,
+  "problems/body-not-json": #"""
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+}
+"""#,
+  "problems/body-too-large": #"""
+{
+  "type": "about:blank",
+  "title": "Payload Too Large",
+  "status": 413,
+  "detail": "request entity too large"
+}
+"""#,
   "problems/cursor-invalid": #"""
 {
   "type": "/problems/cursor-invalid",
@@ -44,6 +68,14 @@ let fixtures: [String: String] = [
   "title": "Not Found",
   "status": 404,
   "detail": "No such offer is listed for this user."
+}
+"""#,
+  "problems/path-parameter-too-long": #"""
+{
+  "type": "about:blank",
+  "title": "URI Too Long",
+  "status": 414,
+  "detail": "Route parameter too long"
 }
 """#,
   "problems/quota-reached": #"""
@@ -168,7 +200,7 @@ let fixtures: [String: String] = [
       "occurredAt": "2026-11-23T09:30:12.480Z",
       "properties": {
         "offerId": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-        "feedId": "019a8f30-1e44-7c09-b2a8-5d6f3e9c1a27"
+        "feedId": "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"
       }
     }
   ]
@@ -484,7 +516,7 @@ let fixtures: [String: String] = [
       ]
     }
   ],
-  "feedId": "019a8f30-1e44-7c09-b2a8-5d6f3e9c1a27",
+  "feedId": "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc",
   "nextCursor": "ctGx6vAiExQejJZ4oloF3GzuLrMw"
 }
 """#,

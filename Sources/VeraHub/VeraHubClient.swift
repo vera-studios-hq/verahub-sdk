@@ -131,9 +131,12 @@ public final class VeraHubClient: Sendable {
   }
 
   private func offerDetail(offerId: String, feed: FeedLoad?) async throws -> OfferDetail {
-    try await session.decode(
-      WireOfferDetail.self,
-      .get("offers", try Session.pathId(offerId), query: Endpoint.benefitKinds)
+    var query = Endpoint.benefitKinds
+    // The feed load it was opened from, so the open traces back to its list; VeraHub ignores
+    // one that is too old.
+    if let feed { query.append(URLQueryItem(name: "feedId", value: feed.id)) }
+    return try await session.decode(
+      WireOfferDetail.self, .get("offers", try Session.pathId(offerId), query: query)
     ).model(feed: feed)
   }
 

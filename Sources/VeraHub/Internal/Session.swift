@@ -285,10 +285,14 @@ final class Session: Sendable {
       retryAfter: response.value(forHTTPHeaderField: "Retry-After").flatMap(retryAfter))
   }
 
-  /// `Retry-After` in seconds; any other form is ignored.
+  /// `Retry-After` in whole seconds, as the spec declares it, at most a day; any other form is
+  /// ignored.
   private static func retryAfter(_ value: String) -> Double? {
-    Double(value.trimmingCharacters(in: .whitespaces)).map { max(0, $0) }
+    UInt(value.trimmingCharacters(in: .whitespaces)).map { Double(min($0, longestRetryAfter)) }
   }
+
+  /// The longest `Retry-After` an error names; a longer one is taken as this.
+  static let longestRetryAfter: UInt = 86_400
 
   private static func connectionError(_ error: any Error) -> VeraHubError {
     let offline: [URLError.Code] = [
@@ -307,7 +311,8 @@ final class Session: Sendable {
     let status = problem.status
     func make(_ kind: VeraHubError.Kind, _ message: String) -> VeraHubError {
       VeraHubError(
-        kind, message, requestId: problem.requestId, status: status, problemCode: problem.code)
+        kind, message, requestId: problem.requestId, status: status, problemCode: problem.code,
+        retryAfter: problem.retryAfter)
     }
     switch problem.code {
     case "user-token-expired":
@@ -328,8 +333,13 @@ final class Session: Sendable {
       return make(.sdkUnsupported, "This SDK version is no longer served; update the VeraHub SDK.")
     case "offer-not-found", "benefit-not-found":
       return make(.offerNotFound, "The offer or benefit is no longer listed for the user.")
+    case _ where status == 429:
+      return make(
+        .rateLimited,
+        "VeraHub is limiting requests: \(problem.detail ?? "too many requests"). Try again later."
+      )
     default:
-      if status == 429 || status >= 500 {
+      if status >= 500 {
         return make(.serviceUnavailable, "VeraHub cannot answer right now; try again later.")
       }
       return make(

@@ -1,0 +1,6 @@
+{
+  "type": "about:blank",
+  "title": "Unsupported Media Type",
+  "status": 415,
+  "detail": "unsupported charset \"LATIN1\""
+}
