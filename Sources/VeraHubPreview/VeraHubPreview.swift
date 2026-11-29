@@ -24,6 +24,12 @@ public final class VeraHubPreview: Sendable {
     case succeed
     /// Every reveal answers as if the benefit were unavailable for this reason.
     case unavailable(RevealUnavailableReason)
+    /// Every reveal is refused as one over the user's reveal limit: it throws a
+    /// ``VeraHub/VeraHubError`` of the kind ``VeraHub/VeraHubError/Kind/rateLimited`` whose
+    /// ``VeraHub/VeraHubError/retryAfter`` is this many seconds, rounded up to whole seconds as
+    /// VeraHub sends it. As on a deployment, the client waits out a wait of up to 10 seconds
+    /// itself and tries again before it throws; a deployment's reveal wait can be up to 60.
+    case rateLimited(retryAfter: TimeInterval)
   }
 
   /// An offer view the client sent, as VeraHub would have received it.

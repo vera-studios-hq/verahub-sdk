@@ -69,6 +69,11 @@ struct OfferList: View {
 `onAppear` stands in for your own visibility detection here: report an offer visible when at
 least half of it is on screen, and hidden when less than half is.
 
+To see your other states, pass options: `VeraHubPreview(reveal: .unavailable(.soldOut))` answers
+every reveal as unavailable, `VeraHubPreview(reveal: .rateLimited(retryAfter: 30))` refuses every
+reveal as too many in a short time ([Errors](#errors)), and `latency` sets the seconds each answer
+takes. `sentViews` lists the offer views the client has sent.
+
 ### Create the client for a signed-in user
 
 Your app never holds a VeraHub API key. Your backend asks VeraHub for a user token with its key
