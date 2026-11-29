@@ -25,6 +25,11 @@ With `Package.swift`:
 .package(url: "https://github.com/vera-studios-hq/verahub-sdk", from: "0.1.0"),
 ```
 
+`from:` needs a released version. While the repository has no release
+([releases](https://github.com/vera-studios-hq/verahub-sdk/releases)), pin a commit of `main`
+instead: in Xcode the dependency rule **Commit**, in `Package.swift`
+`.package(url: "https://github.com/vera-studios-hq/verahub-sdk", revision: "<commit>")`.
+
 ### Build a screen on sample data
 
 `VeraHubPreview` gives you a client that answers from sample offers, categories, and holdings,
@@ -72,7 +77,8 @@ least half of it is on screen, and hidden when less than half is.
 ### Create the client for a signed-in user
 
 Your app never holds a VeraHub API key. Your backend asks VeraHub for a user token with its key
-(`POST /v1/user-tokens`) and passes it to your app; the client asks for one through a callback.
+(`POST /v1/user-tokens`) and passes it to your app; the client asks for one through a callback,
+which returns the answer's `token` as a `String`.
 
 ```swift
 let client = VeraHubClient(
@@ -131,8 +137,9 @@ let holdings = client.holdings()                         // what the user holds,
 let firstHoldings = try await holdings.loadNext()
 ```
 
-Open a click-out URL unaltered in the system browser or an in-app browser tab
-(`SFSafariViewController`), never in a web view.
+A coupon's click-out is in `detail.benefits` (`clickOut` of the benefit's entry) before a reveal,
+and in `holding.clickOut` after one. Open its `url` unaltered in the system browser or an in-app
+browser tab (`SFSafariViewController`), never in a web view.
 
 ### Errors
 
