@@ -88,7 +88,12 @@ jobs:
           VERAHUB_API_KEY: ${{ matrix.key || secrets[matrix.secret] }}
         run: |
           if [ -z "$VERAHUB_API_KEY" ]; then
-            echo "::notice::No API key for ${{ matrix.name }}; its tests are skipped."
-            exit 0
+            # Pull requests from forks get no secrets; everywhere else a missing key is an error.
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              echo "::notice::No API key for ${{ matrix.name }}; its tests are skipped."
+              exit 0
+            fi
+            echo "::error::No API key for ${{ matrix.name }}."
+            exit 1
           fi
           swift test --filter VeraHubIntegrationTests

@@ -136,7 +136,7 @@ func holdingsPage(code: String) -> String {
     ("cursor-invalid", .unexpected),
     ("internal-server-error", .serviceUnavailable),
     ("temporarily-unavailable", .serviceUnavailable),
-    ("rate-limited", .serviceUnavailable),
+    ("rate-limited", .rateLimited),
   ])
   func problemFixturesBecomeTheirErrors(code: String, kind: VeraHubError.Kind) async throws {
     let api = FakeAPI()
@@ -187,7 +187,7 @@ func holdingsPage(code: String) -> String {
     let api = FakeAPI()
     api.on("GET", "/v1/me/categories", .problem("rate-limited", headers: ["Retry-After": "120"]))
     let error = await veraHubError { try await makeClient(api).categories() }
-    #expect(error?.kind == .serviceUnavailable)
+    #expect(error?.kind == .rateLimited)
     #expect(error?.retryAfter == 120)
     #expect(api.received("GET", "/v1/me/categories").count == 1)
   }
@@ -199,10 +199,45 @@ func holdingsPage(code: String) -> String {
       "POST", "/v1/me/benefits/b-1/reveal",
       .problem("rate-limited", headers: ["Retry-After": "45"]))
     let error = await veraHubError { try await makeClient(api).reveal(benefitId: "b-1") }
-    #expect(error?.kind == .serviceUnavailable)
+    #expect(error?.kind == .rateLimited)
     #expect(error?.problemCode == "rate-limited")
+    // The API's detail reaches the developer: a refused credential is limited the same way.
+    #expect(
+      error?.message.contains(
+        (json(fixture("problems/rate-limited")) as! [String: Any])["detail"] as! String) == true)
     #expect(error?.retryAfter == 45)
     #expect(api.received("POST", "/v1/me/benefits/b-1/reveal").count == 1)
+  }
+
+  @Test func anAbsurdRetryAfterIsCappedAtADay() async throws {
+    let api = FakeAPI()
+    api.on(
+      "GET", "/v1/me/categories",
+      .problem("rate-limited", headers: ["Retry-After": "18446744073709551615"]))
+    let error = await veraHubError { try await makeClient(api).categories() }
+    #expect(error?.retryAfter == 86_400)
+    #expect(error?.description.contains("86400") == true)
+  }
+
+  /// `Retry-After` is whole seconds in the spec; another form is ignored, and the client waits
+  /// by its own backoff instead.
+  @Test(arguments: ["5.5", "-1", "Wed, 21 Oct 2026 07:28:00 GMT"])
+  func aRetryAfterInAnotherFormIsIgnored(value: String) async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/categories", .problem("rate-limited", headers: ["Retry-After": value]))
+    let clock = ManualClock()
+    let call = Task { try await makeClient(api, clock: clock).categories() }
+    let retrying = Task {
+      while !Task.isCancelled {
+        clock.advance(by: 2)
+        try? await Task.sleep(nanoseconds: 2_000_000)
+      }
+    }
+    defer { retrying.cancel() }
+    let error = await veraHubError { try await call.value }
+    #expect(error?.kind == .rateLimited)
+    #expect(error?.retryAfter == nil)
+    #expect(api.received("GET", "/v1/me/categories").count == Session.attempts)
   }
 
   @Test func anErrorWithoutRetryAfterNamesNoWait() async throws {

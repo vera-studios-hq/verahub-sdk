@@ -3,6 +3,10 @@ import Foundation
 /// The publisher spec in `spec/publisher.json`, to check the requests the SDK sends: the API
 /// refuses a query parameter or body field its operation does not define, a missing required
 /// one, and a value outside the schema.
+///
+/// It checks the schema keywords the spec's requests use. Not checked: `oneOf`, `const`, type
+/// arrays, and headers (no request schema has them), and an integer sent for a boolean (the SDK's
+/// encoder writes only `Bool` there; telling them apart differs between Linux and Darwin).
 struct Spec: @unchecked Sendable {
   static let publisher: Spec = {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -17,13 +21,18 @@ struct Spec: @unchecked Sendable {
   func violations(
     method: String, rawPath: String, query: [String: [String]], body: Data?
   ) -> [String] {
-    guard let (template, operation) = self.operation(method, rawPath) else {
+    guard let (template, operation, pathValues) = self.operation(method, rawPath) else {
       return ["\(method) \(rawPath) is not in the spec"]
     }
     let name = "\(method) \(template)"
     var found: [String] = []
-    let parameters = (operation["parameters"] as? [Any] ?? []).map(resolved)
-      .filter { $0["in"] as? String == "query" }
+    let allParameters = (operation["parameters"] as? [Any] ?? []).map(resolved)
+    for parameter in allParameters where parameter["in"] as? String == "path" {
+      let key = parameter["name"] as! String
+      found += check(pathValues[key] ?? "", resolved(parameter["schema"] ?? [:]), at: "path.\(key)")
+        .map { "\(name): \($0)" }
+    }
+    let parameters = allParameters.filter { $0["in"] as? String == "query" }
     for (key, values) in query.sorted(by: { $0.key < $1.key }) {
       guard let parameter = parameters.first(where: { $0["name"] as? String == key }) else {
         found.append("\(name): query parameter \(key) is not in the spec")
@@ -56,16 +65,28 @@ struct Spec: @unchecked Sendable {
   }
 
   /// The operation of `method` whose path template matches `rawPath` segment by segment, an
-  /// encoded `/` staying inside its segment.
-  private func operation(_ method: String, _ rawPath: String) -> (String, [String: Any])? {
+  /// encoded `/` staying inside its segment and a parameter never empty; a template with fewer
+  /// parameters wins, so a literal path is preferred over a parameter. With the parameters' values,
+  /// decoded as the server reads them.
+  private func operation(_ method: String, _ rawPath: String)
+    -> (String, [String: Any], [String: String])?
+  {
     let segments = rawPath.split(separator: "/", omittingEmptySubsequences: false)
-    for (template, item) in document["paths"] as! [String: [String: Any]] {
+    let templates = (document["paths"] as! [String: [String: Any]]).sorted {
+      ($0.key.filter { $0 == "{" }.count, $0.key) < ($1.key.filter { $0 == "{" }.count, $1.key)
+    }
+    for (template, item) in templates {
       let parts = template.split(separator: "/", omittingEmptySubsequences: false)
       guard parts.count == segments.count,
-        zip(parts, segments).allSatisfy({ $0.hasPrefix("{") || $0 == $1 }),
+        zip(parts, segments).allSatisfy({ $0.hasPrefix("{") ? !$1.isEmpty : $0 == $1 }),
         let operation = item[method.lowercased()] as? [String: Any]
       else { continue }
-      return (template, operation)
+      var values: [String: String] = [:]
+      for (part, segment) in zip(parts, segments) where part.hasPrefix("{") {
+        values[String(part.dropFirst().dropLast())] =
+          String(segment).removingPercentEncoding ?? String(segment)
+      }
+      return (template, operation, values)
     }
     return nil
   }

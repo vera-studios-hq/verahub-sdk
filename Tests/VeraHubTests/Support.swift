@@ -112,7 +112,9 @@ final class FakeAPI: Transport, @unchecked Sendable {
       method: request.httpMethod ?? "GET", path: components.path,
       rawPath: components.percentEncodedPath, query: query,
       headers: Headers(request.allHTTPHeaderFields ?? [:]), body: request.httpBody)
-    // The API refuses what its spec does not define, so a test that sends it fails.
+    // The API refuses what its spec does not define, so a test that sends it fails. The issue is
+    // recorded where the request is sent: from a task the client detached it may be reported
+    // without its test's name, and one sent after the whole run ended is lost.
     for violation in Spec.publisher.violations(
       method: received.method, rawPath: received.rawPath, query: query, body: request.httpBody)
     {

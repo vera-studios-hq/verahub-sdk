@@ -36,6 +36,18 @@ enum Deployment {
     let body: String
   }
 
+  /// Deletes the end user at VeraHub, as a publisher's backend does.
+  static func deleteUser(_ userId: String) async throws {
+    var request = URLRequest(url: url!.appendingPathComponent("v1/users/\(userId)"))
+    request.httpMethod = "DELETE"
+    request.setValue("Bearer \(key!)", forHTTPHeaderField: "Authorization")
+    let (data, response) = try await URLSession.shared.data(for: request)
+    let status = (response as! HTTPURLResponse).statusCode
+    guard status == 204 else {
+      throw TokenFailed(status: status, body: String(decoding: data, as: UTF8.self))
+    }
+  }
+
   static func client(
     _ userId: String, consent: Consent = Consent(analytics: true, personalisation: true)
   )
@@ -47,7 +59,9 @@ enum Deployment {
   }
 }
 
-/// Fixed end users of the test app, so runs do not create new ones.
+/// Fixed end users of the test app, for the tests that reveal nothing, so runs do not create new
+/// ones. The catalogue test makes its own user per run, so concurrent runs never share its reveal
+/// limit, and deletes it.
 let userA = "sdk-test-a"
 let userB = "sdk-test-b"
 
@@ -59,6 +73,12 @@ nonisolated(unsafe) let committedSpec: [String: Any] = {
   return try! JSONSerialization.jsonObject(with: data) as! [String: Any]
 }()
 
+/// A `501` for a route whose spec documents none.
+struct UndocumentedNotImplemented: Error {
+  let route: String
+  let error: VeraHubError
+}
+
 /// Runs `body`, and passes with a note when the deployment answers `501` for a route whose
 /// `501` the spec still documents: it is not built there yet. Once the spec drops it, a `501`
 /// fails.
@@ -68,7 +88,10 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
   } catch let error as VeraHubError where error.status == 501 {
     let paths = committedSpec["paths"] as? [String: [String: Any]]
     let operation = paths?[path]?[method.lowercased()] as? [String: Any]
-    guard (operation?["responses"] as? [String: Any])?["501"] != nil else { throw error }
+    // Thrown as its own type, so an enclosing `whereBuilt` does not judge it by its route.
+    guard (operation?["responses"] as? [String: Any])?["501"] != nil else {
+      throw UndocumentedNotImplemented(route: "\(method) \(path)", error: error)
+    }
     let host = Deployment.url!.host ?? ""
     print("◇ \(method) \(path) is not built on \(host) yet (501); not tested.")
   }
@@ -150,10 +173,28 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
   }
 
   /// The seeded test catalogue, as an app walks it: categories, every page of offers, an offer's
-  /// detail from the list, a reveal of each of its coupons, and the holdings. The user has no
-  /// country, so the app's default country decides the offers.
+  /// detail from the list and by id, a reveal of each of its coupons, and the holdings. The user is
+  /// new and has no country, so every coupon gives a new code, and the app's default country
+  /// decides the offers. Their deletion ends the walk, also when it fails.
   @Test func theCatalogueCanBeBrowsedAndACouponRevealed() async throws {
-    let client = Deployment.client(userA)
+    let user = "sdk-run-\(UUID().uuidString.prefix(8).lowercased())"
+    let client = Deployment.client(user)
+    do {
+      try await walkTheCatalogue(client)
+    } catch {
+      client.signOut()
+      try? await Deployment.deleteUser(user)
+      throw error
+    }
+    try await Deployment.deleteUser(user)
+    // The client holds a token, so this asks nothing of the token callback, which would make the
+    // user again.
+    let error = await veraHubError { try await client.categories() }
+    #expect(error?.kind == .userDeleted)
+    client.signOut()
+  }
+
+  private func walkTheCatalogue(_ client: VeraHubClient) async throws {
     try await whereBuilt("GET", "/v1/me/categories") {
       let categories = try await client.categories()
       #expect(!categories.isEmpty)
@@ -174,29 +215,29 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
       try await whereBuilt("POST", "/v1/me/benefits/{benefitId}/reveal") {
         for benefit in detail.offer.benefits {
           let result = try await client.reveal(benefit)
-          if let holding = result.holding {
-            #expect(holding.benefitId == benefit.id)
-            #expect(holding.coupon?.code.isEmpty == false)
-            #expect(holding.clickOut != nil)
-            held.insert(holding.id)
+          guard case .revealed(let holding, _) = result else {
+            Issue.record("The first reveal of \(benefit.id) for a new user answered \(result)")
+            continue
           }
+          #expect(holding.benefitId == benefit.id)
+          #expect(holding.coupon?.code.isEmpty == false)
+          #expect(holding.clickOut != nil)
+          held.insert(holding.id)
           // A second reveal gives no new holding: the same one, or a cooldown.
           let again = try await client.reveal(benefit)
-          switch (result, again) {
-          case (.unavailable, _): break
-          case (_, .alreadyHeld(let holding, _)), (_, .cooldown(let holding, _)):
-            #expect(holding.benefitId == benefit.id)
-            #expect(holding.id == result.holding?.id)
+          switch again {
+          case .alreadyHeld(let second, _), .cooldown(let second, _):
+            #expect(second.id == holding.id)
           default: Issue.record("A second reveal of \(benefit.id) answered \(again)")
           }
         }
-        #expect(!held.isEmpty, "No coupon of the test offer could be revealed")
+        #expect(!held.isEmpty, "The test offer has no coupon")
       }
       try await whereBuilt("GET", "/v1/me/holdings") {
         let holdings = client.holdings()
         var entries: [HoldingEntry] = []
         while await !holdings.isComplete { entries += try await holdings.loadNext() }
-        #expect(held.isSubset(of: Set(entries.map(\.id))))
+        #expect(Set(entries.map(\.id)) == held)
         #expect(entries.allSatisfy { $0.holding.coupon != nil })
       }
     }

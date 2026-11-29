@@ -17,6 +17,10 @@ public struct VeraHubError: Error, Sendable, CustomStringConvertible {
     /// VeraHub cannot answer right now, also after retrying. Try again later, after
     /// ``VeraHubError/retryAfter`` when it is set.
     public static let serviceUnavailable = Kind(name: "serviceUnavailable")
+    /// VeraHub is limiting requests, such as reveals tapped many times in a short time. Try
+    /// again after ``VeraHubError/retryAfter``. A token VeraHub refuses again and again is
+    /// limited too; the message says so.
+    public static let rateLimited = Kind(name: "rateLimited")
     /// The client was signed out with ``VeraHubClient/signOut()``. Create a new one.
     public static let signedOut = Kind(name: "signedOut")
     /// The user no longer exists at VeraHub: your backend deleted them. Create a new client
@@ -52,7 +56,7 @@ public struct VeraHubError: Error, Sendable, CustomStringConvertible {
   /// The problem code VeraHub answered with, if any.
   public let problemCode: String?
   /// How many seconds VeraHub asked to wait before trying again, if its last answer named a
-  /// wait: after too many reveals in a short time, it can be up to a minute.
+  /// wait (at most a day): after too many reveals in a short time, it can be up to a minute.
   public let retryAfter: TimeInterval?
 
   init(

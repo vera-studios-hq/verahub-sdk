@@ -43,7 +43,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   that arrive after the sign-out.
 - Transient answers (`429`, `500`, `502`, `503`, `504`, a timeout, a lost connection) are retried
   up to three attempts; `Retry-After` is honoured up to 10 seconds, and a longer one fails the
-  call with the wait in `VeraHubError.retryAfter` (a reveal's can be up to 60 seconds).
+  call with the wait in `VeraHubError.retryAfter` (a reveal's can be up to 60 seconds); a `429`
+  is the kind `rateLimited`.
 - Offer views: one second at least half visible, once per feed load and offer, only with
   analytics consent and after the consent was sent; `sentAt` is stamped at each attempt. The
   queue is in memory, sent every 5 seconds, at 20 events, and when the app goes to the
@@ -71,7 +72,9 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 - Tests against a deployment: set `VERAHUB_API_URL` and `VERAHUB_API_KEY` (a publisher API key of
   a test app there) and run `swift test --filter VeraHubIntegrationTests`. CI runs them against
   the development deployment, whose seeded test app's key is public on purpose, and against the
-  sandbox when the `VERAHUB_SANDBOX_API_KEY` secret is set.
+  sandbox with the `VERAHUB_SANDBOX_API_KEY` secret; without it, only a pull request passes (forks
+  get no secrets). The catalogue test makes a new end user per run and deletes it, so runs never
+  share its reveal limit; each run takes one unique code of the seeded pool per deployment.
 - `scripts/check-prefixed-tags`: proves Swift Package Manager ignores tags such as
   `android-1.4.2`; CI runs it with Xcode's toolchain.
 

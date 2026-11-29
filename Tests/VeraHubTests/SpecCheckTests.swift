@@ -58,4 +58,27 @@ import Testing
       Spec.publisher.violations(method: "GET", rawPath: "/v1/me/offers/a/b", query: [:], body: nil)
         == ["GET /v1/me/offers/a/b is not in the spec"])
   }
+
+  @Test func anEmptyPathParameterIsAViolation() {
+    #expect(
+      Spec.publisher.violations(
+        method: "GET", rawPath: "/v1/me/offers/", query: ["benefitKinds": ["coupon"]], body: nil)
+        == ["GET /v1/me/offers/ is not in the spec"])
+  }
+
+  @Test func aPathParameterIsCheckedAsTheServerDecodesIt() {
+    let long = String(repeating: "a", count: 65)
+    #expect(
+      Spec.publisher.violations(
+        method: "GET", rawPath: "/v1/me/offers/\(long)", query: ["benefitKinds": ["coupon"]],
+        body: nil)
+        == ["GET /v1/me/offers/{offerId}: path.offerId is longer than 64"])
+    // 64 characters, each sent as three encoded bytes.
+    let encoded = String(repeating: "%C3%A4", count: 64)
+    #expect(
+      Spec.publisher.violations(
+        method: "GET", rawPath: "/v1/me/offers/\(encoded)", query: ["benefitKinds": ["coupon"]],
+        body: nil
+      ).isEmpty)
+  }
 }
