@@ -1,6 +1,6 @@
 # The check `main` requires is the `required` job: it always reports, and fails unless every job
 # it needs succeeded or was skipped by design. No path filters (they would leave it pending).
-# Every new job goes into its `needs`: `main` and the Release workflow check `required` only.
+# Every new job goes into its `needs`: `main` requires `required` only.
 name: CI
 
 on:
