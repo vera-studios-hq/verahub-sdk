@@ -135,6 +135,22 @@ class BackgroundSendTest : ApiTest() {
   }
 
   @Test
+  fun aBadTokenFromTheCallbackPausesTheSendsAndTheCallbackIsAskedAgain() = runClientTest {
+    val api = FakeApi()
+    val token = TokenCallback("t-1\n", "t-1")
+    val harness = ViewHarness(this, api = api, token = token)
+    settle()
+    assertTrue(api.received("PUT", "/v1/me/consent").isEmpty())
+
+    harness.pass(6.0)
+    assertEquals(listOf(true), harness.consentsSent())
+    viewQueued(harness)
+    harness.passUntilReceived(1, "POST", "/v1/me/events")
+    assertEquals(1, harness.sentViews.size)
+    harness.client.signOut()
+  }
+
+  @Test
   fun aRetryAfterLongerThanThePauseIsKept() = runClientTest {
     val api = FakeApi()
     api.on(

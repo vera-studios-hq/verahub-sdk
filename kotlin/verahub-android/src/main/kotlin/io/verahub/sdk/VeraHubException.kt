@@ -29,6 +29,7 @@ internal constructor(
    */
   public val retryAfter: Duration? = null,
   cause: Throwable? = null,
+  internal val badToken: Boolean = false,
 ) : Exception(message, cause) {
   /**
    * What went wrong. New kinds can be added in a minor version, so a `when` over them needs an

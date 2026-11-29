@@ -21,6 +21,7 @@ class ViewHarness(
   private val scope: TestScope,
   consent: Consent = Consent(analytics = true, personalisation = false),
   val api: FakeApi = FakeApi(),
+  token: TokenCallback = TokenCallback("t-1"),
 ) {
   init {
     api.on("GET", "/v1/me/offers") {
@@ -35,7 +36,7 @@ class ViewHarness(
   }
 
   val clock = TestClock(scope)
-  val client: VeraHubClient = scope.makeClient(api, consent = consent, clock = clock)
+  val client: VeraHubClient = scope.makeClient(api, consent = consent, token = token, clock = clock)
 
   suspend fun feed(): List<Offer> = client.offers().loadNext()
 

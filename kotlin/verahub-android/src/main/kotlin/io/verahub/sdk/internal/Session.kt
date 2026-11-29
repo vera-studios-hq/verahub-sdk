@@ -210,6 +210,7 @@ internal class Session(
       throw VeraHubException(
         Kind.MISCONFIGURED,
         "The token callback returned a value that cannot be a user token; return the token field of POST /v1/user-tokens unaltered.",
+        badToken = true,
       )
     }
     return token

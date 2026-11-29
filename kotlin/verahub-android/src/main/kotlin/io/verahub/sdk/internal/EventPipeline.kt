@@ -324,7 +324,8 @@ internal class EventPipeline(
       is VeraHubException ->
         when {
           error.kind == VeraHubException.Kind.SIGNED_OUT -> Outcome.Ignore
-          error.kind == VeraHubException.Kind.NO_CONNECTION ||
+          error.badToken ||
+            error.kind == VeraHubException.Kind.NO_CONNECTION ||
             (error.kind == VeraHubException.Kind.UNEXPECTED && error.status == null) ->
             Outcome.Pause(null)
           else -> Outcome.Stop
