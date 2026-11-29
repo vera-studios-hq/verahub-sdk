@@ -210,13 +210,15 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
       #expect(Set(all.map(\.id)).count == all.count)
       #expect(Set(all.compactMap(\.feedId)).count == 1)
       let offer = try #require(all.first { !$0.benefits.isEmpty })
-      let detail = try await client.offerDetail(for: offer)
-      #expect(detail.offer.id == offer.id)
-      #expect(detail.offer.feedId == offer.feedId)
-      #expect(try await client.offerDetail(offerId: offer.id).offer.id == offer.id)
+      try await whereBuilt("GET", "/v1/me/offers/{offerId}") {
+        let detail = try await client.offerDetail(for: offer)
+        #expect(detail.offer.id == offer.id)
+        #expect(detail.offer.feedId == offer.feedId)
+        #expect(try await client.offerDetail(offerId: offer.id).offer.id == offer.id)
+      }
       var held: Set<String> = []
       try await whereBuilt("POST", "/v1/me/benefits/{benefitId}/reveal") {
-        for benefit in detail.offer.benefits {
+        for benefit in offer.benefits {
           let result = try await client.reveal(benefit)
           guard case .revealed(let holding, _) = result else {
             Issue.record("The first reveal of \(benefit.id) for a new user answered \(result)")

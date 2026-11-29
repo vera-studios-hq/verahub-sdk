@@ -45,12 +45,12 @@ import Testing
         body: Data(#"{"analytics":true,"personalisation":false,"updatedAt":null}"#.utf8)
       ) == ["PUT /v1/me/consent: body.updatedAt is not in the schema"])
     #expect(
-      !Spec.publisher.violations(
+      Spec.publisher.violations(
         method: "POST", rawPath: "/v1/me/events", query: [:],
         body: Data(
           #"{"sentAt":"2026-11-29T10:00:00Z","events":[{"id":"e-1","name":"offerViewed","occurredAt":"2026-11-29T09:59:58Z","properties":{"offerId":"o-1"},"extra":1}]}"#
             .utf8)
-      ).isEmpty)
+      ) == ["POST /v1/me/events: body.events[0].extra is not in the schema"])
   }
 
   @Test func aPathTheSpecDoesNotHaveIsAViolation() {
