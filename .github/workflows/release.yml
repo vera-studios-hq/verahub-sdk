@@ -79,10 +79,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # The newest run of CI's `required` job, which needs every other job, as `main` requires.
-          state="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=required&filter=latest" \
-            --jq '[.check_runs[] | select(.app.slug == "github-actions")] | first | .conclusion // "none"')"
-          [[ "$state" == "success" ]] || { echo "::error::CI has not passed on $GITHUB_SHA ($state)"; exit 1; }
+          # CI's run from the push to main, which includes its `required` job, as `main` requires.
+          # Scheduled and manual runs skip the build jobs, so they never count; a rerun updates
+          # this run's conclusion.
+          state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs | first | if . == null then "none" else "\(.status) \(.conclusion // "-")" end')"
+          [[ "$state" == "completed success" ]] ||
+            { echo "::error::CI has not passed on $GITHUB_SHA ($state)"; exit 1; }
       # A draft creates no tag, so a run that fails before the tag leaves only a draft to delete.
       - name: Draft the release
         env:

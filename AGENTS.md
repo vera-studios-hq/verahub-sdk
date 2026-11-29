@@ -138,8 +138,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   needs no approval.
 - The Release workflow's job runs in the `release` environment. Each run waits for the
   operator's approval, and the environment accepts runs on `main` only, so a branch with its own
-  copy of the workflow cannot release. It releases only a commit whose newest `required` check
-  passed.
+  copy of the workflow cannot release. It releases only a commit whose CI run from its push to
+  `main` passed.
 - Tags: only the GitHub App `verahub-sdk-release` (installed on this repository only, with
   contents write) may create one. The Release workflow gets its token from the environment's
   `RELEASE_APP_CLIENT_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret, just before it tags. No
