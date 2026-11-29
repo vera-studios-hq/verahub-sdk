@@ -34,6 +34,9 @@ import VeraHubPreview
     }
     #expect(holding.coupon?.code.hasPrefix("PREVIEW-") == true)
     #expect(holding.benefitId == notHeld.id)
+    // A code that is the user's for good: no new one comes, before the reveal or after it.
+    #expect(first == .revealed(holding, nextRevealAt: nil))
+    #expect(try await client.offerDetail(for: offer).benefits[1].nextRevealAt == nil)
     #expect(try await client.reveal(notHeld) == .alreadyHeld(holding, nextRevealAt: nil))
     let held = try await client.holdings().loadNext()
     #expect(held.first?.holding == holding)
@@ -41,30 +44,19 @@ import VeraHubPreview
     #expect(try await client.offerDetail(for: offer).holdings.count == 2)
   }
 
-  @Test func aHeldBenefitWithANextRevealAheadAnswersCooldownWithTheHeldCode() async throws {
+  @Test func aHeldBenefitWithACooldownAnswersCooldownWithTheHeldCode() async throws {
     let client = VeraHubPreview(latency: 0).client
     let offer = try #require(try await client.offers().loadNext().first)
     let held = try #require(try await client.holdings().loadNext().first?.holding)
-    // The sample: the first benefit is held, and a new code can be revealed from this date on.
+    // The sample: the first benefit is held, and a new code comes when its cooldown ends.
     #expect(held.benefitId == offer.benefits[0].id)
-    let nextRevealAt = try Date("2026-12-23T09:30:00Z", strategy: .iso8601)
+    let state = try await client.offerDetail(for: offer).benefits[0]
+    let nextRevealAt = try #require(state.nextRevealAt)
+    #expect(nextRevealAt > Date())
 
     let result = try await client.reveal(offer.benefits[0])
     #expect(result == .cooldown(held, nextRevealAt: nextRevealAt))
     #expect(try await client.holdings().loadNext().count == 1)
-  }
-
-  @Test func aNewCodeWithoutANextRevealIsTheUsersForGood() async throws {
-    let client = VeraHubPreview(latency: 0).client
-    let offer = try #require(try await client.offers().loadNext().first)
-
-    let first = try await client.reveal(offer.benefits[1])
-    guard case .revealed(let holding, let nextRevealAt) = first else {
-      Issue.record("expected revealed, got \(first)")
-      return
-    }
-    #expect(nextRevealAt == nil)
-    #expect(try await client.reveal(offer.benefits[1]) == .alreadyHeld(holding, nextRevealAt: nil))
   }
 
   @Test func revealCanAnswerUnavailable() async throws {

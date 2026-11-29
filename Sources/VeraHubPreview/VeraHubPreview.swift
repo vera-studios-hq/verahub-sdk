@@ -71,7 +71,7 @@ public final class VeraHubPreview: Sendable {
     userId: String, consent: Consent, reveal: RevealBehaviour, latency: Double,
     clock: (any SDKClock)?
   ) {
-    let server = PreviewServer(reveal: reveal, latency: latency)
+    let server = PreviewServer(reveal: reveal, latency: latency, now: clock?.now() ?? Date())
     self.server = server
     client = VeraHubClient(
       userId: userId, consent: consent, token: { _ in "preview-token" }, transport: server,
