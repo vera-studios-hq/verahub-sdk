@@ -82,7 +82,8 @@ internal constructor(
       @JvmField public val SDK_UNSUPPORTED: Kind = Kind("SDK_UNSUPPORTED")
 
       /**
-       * The client is set up wrongly: an invalid `userId`, or tokens VeraHub refuses, such as
+       * The client is set up wrongly: an invalid `userId`, a token callback that returns an empty
+       * value or one with characters a token cannot have, or tokens VeraHub refuses, such as
        * tokens of another environment. The message says which.
        */
       @JvmField public val MISCONFIGURED: Kind = Kind("MISCONFIGURED")

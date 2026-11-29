@@ -193,8 +193,9 @@ subsystem `io.verahub.sdk`. Logs never contain a token or a code.
 
 ## Kotlin
 
-Android 8.0 (API 26) or later, Kotlin 1.9 or later, Android Gradle plugin 8.7 or later. It depends only on the Kotlin standard
-library, kotlinx.coroutines, and kotlinx.serialization, and writes nothing to disk.
+Android 8.0 (API 26) or later, Kotlin 1.9 or later, Android Gradle plugin 8.7 or later. It depends
+only on the Kotlin standard library, kotlinx.coroutines, and kotlinx.serialization, and writes
+nothing to disk.
 
 ### Add the dependency
 
