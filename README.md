@@ -131,6 +131,9 @@ let detail = try await client.offerDetail(for: offer)    // also offerDetail(off
 let carousel = client.offers(pageSize: 10)               // up to 10 per page instead of 50
 ```
 
+`categories()` gives `CategorySummary` values: a `key` (what `offers(category:)` takes), a German
+display `name`, and the `offerCount`; hide a category with 0.
+
 `offers` and `holdings` take a `pageSize` of 1 to 100; without one, a page holds up to 50. A
 smaller size counts as 1, a larger one as 100, and every page of a list asks for its first
 page's size.
@@ -310,7 +313,7 @@ val firstPage = feed.loadNext()
 if (!feed.isComplete) feed.loadNext()                     // the SDK keeps the cursor
 val carousel = client.offers(pageSize = 10)               // up to 10 per page instead of 50
 
-val categories = client.categories()                      // hide those with offerCount 0
+val categories = client.categories()                      // List<CategorySummary>
 val detail = client.offerDetail(offer)                    // also offerDetail(offerId) for a deep link
 val shopLink = detail.user(benefit)?.clickOut             // a benefit's click-out
 
@@ -323,6 +326,9 @@ when (val result = client.reveal(benefit)) {
 val holdings = client.holdings().loadNext()               // List<HoldingEntry>
 val code = holdings.firstOrNull()?.holding?.coupon?.code
 ```
+
+A `CategorySummary` has a `key` (what `offers(category = …)` takes), a German `name`, and an
+`offerCount`; hide a category with 0.
 
 Open a click-out's `url` unaltered in the system browser or a Custom Tab, never in a `WebView`.
 Calls throw `VeraHubException`; branch on its `kind`, which has the kinds of the
