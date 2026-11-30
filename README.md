@@ -119,17 +119,20 @@ let client = VeraHubClient(
 ### Offers, categories, and the detail
 
 ```swift
-let feed = client.offers(category: "sports-outdoors")   // a new feed load
+let feed = client.offers(category: "sports-outdoors")    // a new feed load
 let firstPage = try await feed.loadNext()
 if await !feed.isComplete {
   let nextPage = try await feed.loadNext()               // the SDK keeps the cursor
 }
 
-let categories = try await client.categories()           // hide those with offerCount 0
-let detail = try await client.offerDetail(for: offer)    // also offerDetail(offerId:) for a deep link
+let categories = try await client.categories()           // [CategorySummary]
+let detail = try await client.offerDetail(for: offer)    // or offerDetail(offerId:) for a deep link
 
 let carousel = client.offers(pageSize: 10)               // up to 10 per page instead of 50
 ```
+
+A `CategorySummary` has a `key` (what `offers(category:)` takes), a German `name`, and an
+`offerCount`; hide a category with 0.
 
 `offers` and `holdings` take a `pageSize` of 1 to 100; without one, a page holds up to 50. A
 smaller size counts as 1, a larger one as 100, and every page of a list asks for its first
@@ -154,13 +157,16 @@ case .unavailable(let reason):
 }
 
 let holdings = client.holdings()                         // what the user holds, newest first
-let firstHoldings = try await holdings.loadNext()
+let firstHoldings = try await holdings.loadNext()        // [HoldingEntry]
 ```
 
+A `HoldingEntry` carries the `holding` (its code and click-out), the `benefit` it came from, and
+the `offer` (its brand, and whether it is still listed).
+
 Every coupon carries a click-out: on the offer's detail as `detail.user(of: benefit)?.clickOut`,
-on a holding as `holding.clickOut`. Open its `url` unaltered in the system browser or an in-app
-browser tab (`SFSafariViewController`), never in a web view. Do not store it: use the one that
-comes with the offer or holding each time you load it.
+on a holding entry as `entry.holding.clickOut`. Open its `url` unaltered in the system browser or
+an in-app browser tab (`SFSafariViewController`), never in a web view. Do not store it: use the one
+that comes with the offer or holding each time you load it.
 
 ### Errors
 
@@ -172,7 +178,7 @@ Calls throw `VeraHubError`; branch on its `kind`:
 | `serviceUnavailable` | VeraHub cannot answer now, also after retrying; see `retryAfter`.     |
 | `rateLimited`        | Too many requests in a short time; try again after `retryAfter`.      |
 | `signedOut`          | The client was signed out; create a new one.                          |
-| `userDeleted`        | Your backend deleted the user at VeraHub.                             |
+| `userDeleted`        | Your backend deleted the user at VeraHub; call `signOut()`.           |
 | `userMismatch`       | The token callback returned a token of another user; nothing shown.   |
 | `offerNotFound`      | The offer or benefit is no longer listed; reload.                     |
 | `listExpired`        | VeraHub can no longer continue the list; start a new one.             |
@@ -182,6 +188,10 @@ Calls throw `VeraHubError`; branch on its `kind`:
 
 Its `message` is for developers; show users your own words. An error your token callback throws
 is rethrown unchanged. A reveal that gives no code is a result, not an error.
+
+A client whose user was deleted answers `userDeleted` until its token expires, within 60 minutes.
+The next token your backend issues for that `userId`, to this client or a new one, starts a new
+user at VeraHub without holdings.
 
 The SDK waits out a `Retry-After` of up to 10 seconds itself. A longer one fails the call at once,
 and the error's `retryAfter` says how many seconds to wait. After many reveals in a short time
@@ -221,7 +231,8 @@ dependencies {
 ```
 
 `verahub-android-preview` is sample data for building screens without a backend; keep it out of
-the app you release.
+the app you release. The SDK's types are in the package `io.verahub.sdk`, the preview's in
+`io.verahub.sdk.preview`.
 
 ### Build a screen on sample data
 
@@ -262,9 +273,14 @@ when at least half of it is on screen, and hidden when less than half is.
 Reveals answer as on a deployment: revealing the sample user's held coupon answers
 `RevealResult.Cooldown` with the held code; the other coupon gives a new code, and revealing it
 again answers `RevealResult.AlreadyHeld`. To see your other states, pass options:
-`VeraHubPreview(reveal = RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut))`,
-`VeraHubPreview(reveal = RevealBehaviour.RateLimited(30.seconds))`, and `latency` for how long
-each answer takes. `sentViews` lists the offer views the client has sent.
+
+```kotlin
+VeraHubPreview(reveal = VeraHubPreview.RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut))
+VeraHubPreview(reveal = VeraHubPreview.RevealBehaviour.RateLimited(30.seconds))
+```
+
+(`seconds` is `kotlin.time.Duration.Companion.seconds`), and `latency` for how long each answer
+takes. `sentViews` lists the offer views the client has sent.
 
 ### Create the client for a signed-in user
 
@@ -293,13 +309,14 @@ The calls are `suspend` functions and safe to call from the main thread; the tok
 on a background dispatcher of the client:
 
 ```kotlin
-val feed = client.offers(category = "sports-outdoors")   // a new feed load
+val feed = client.offers(category = "sports-outdoors")    // a new feed load
 val firstPage = feed.loadNext()
 if (!feed.isComplete) feed.loadNext()                     // the SDK keeps the cursor
 val carousel = client.offers(pageSize = 10)               // up to 10 per page instead of 50
 
-val categories = client.categories()
-val detail = client.offerDetail(offer)                    // also offerDetail(offerId) for a deep link
+val categories = client.categories()                      // List<CategorySummary>
+val detail = client.offerDetail(offer)                    // or offerDetail(offerId) for a deep link
+val clickOut = detail.user(benefit)?.clickOut             // a benefit's click-out: open its url
 
 when (val result = client.reveal(benefit)) {
   is RevealResult.Revealed -> show(result.holding.coupon?.code, result.holding.clickOut)
@@ -307,8 +324,13 @@ when (val result = client.reveal(benefit)) {
   is RevealResult.Cooldown -> show(result.holding.coupon?.code, newCodeFrom = result.nextRevealAt)
   is RevealResult.Unavailable -> showUnavailable(result.reason)
 }
-val holdings = client.holdings().loadNext()
+val holdings = client.holdings().loadNext()               // List<HoldingEntry>
+val code = holdings.firstOrNull()?.holding?.coupon?.code
 ```
+
+A `CategorySummary` has a `key` (what `offers(category = …)` takes), a German `name`, and an
+`offerCount`; hide a category with 0. A `HoldingEntry` has the `holding` (its `coupon?.code` and
+`clickOut`), the `benefit` it came from, and the `offer`.
 
 Open a click-out's `url` unaltered in the system browser or a Custom Tab, never in a `WebView`.
 Calls throw `VeraHubException`; branch on its `kind`, which has the kinds of the
