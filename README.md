@@ -119,20 +119,20 @@ let client = VeraHubClient(
 ### Offers, categories, and the detail
 
 ```swift
-let feed = client.offers(category: "sports-outdoors")   // a new feed load
+let feed = client.offers(category: "sports-outdoors")    // a new feed load
 let firstPage = try await feed.loadNext()
 if await !feed.isComplete {
   let nextPage = try await feed.loadNext()               // the SDK keeps the cursor
 }
 
-let categories = try await client.categories()           // hide those with offerCount 0
-let detail = try await client.offerDetail(for: offer)    // also offerDetail(offerId:) for a deep link
+let categories = try await client.categories()           // [CategorySummary]
+let detail = try await client.offerDetail(for: offer)    // or offerDetail(offerId:) for a deep link
 
 let carousel = client.offers(pageSize: 10)               // up to 10 per page instead of 50
 ```
 
-`categories()` gives `CategorySummary` values: a `key` (what `offers(category:)` takes), a German
-display `name`, and the `offerCount`; hide a category with 0.
+A `CategorySummary` has a `key` (what `offers(category:)` takes), a German `name`, and an
+`offerCount`; hide a category with 0.
 
 `offers` and `holdings` take a `pageSize` of 1 to 100; without one, a page holds up to 50. A
 smaller size counts as 1, a larger one as 100, and every page of a list asks for its first
@@ -178,7 +178,7 @@ Calls throw `VeraHubError`; branch on its `kind`:
 | `serviceUnavailable` | VeraHub cannot answer now, also after retrying; see `retryAfter`.     |
 | `rateLimited`        | Too many requests in a short time; try again after `retryAfter`.      |
 | `signedOut`          | The client was signed out; create a new one.                          |
-| `userDeleted`        | Your backend deleted the user at VeraHub; sign the user out.          |
+| `userDeleted`        | Your backend deleted the user at VeraHub; call `signOut()`.           |
 | `userMismatch`       | The token callback returned a token of another user; nothing shown.   |
 | `offerNotFound`      | The offer or benefit is no longer listed; reload.                     |
 | `listExpired`        | VeraHub can no longer continue the list; start a new one.             |
@@ -186,11 +186,12 @@ Calls throw `VeraHubError`; branch on its `kind`:
 | `misconfigured`      | An invalid `userId`, or tokens of another environment.                |
 | `unexpected`         | An answer this SDK version does not understand; quote the request id. |
 
-A client whose user was deleted keeps answering `userDeleted`. A new client for the same `userId`
-starts a new user at VeraHub, without holdings or consent.
-
 Its `message` is for developers; show users your own words. An error your token callback throws
 is rethrown unchanged. A reveal that gives no code is a result, not an error.
+
+A client whose user was deleted answers `userDeleted` until its token expires, within 60 minutes.
+The next token your backend issues for that `userId`, to this client or a new one, starts a new
+user at VeraHub without holdings.
 
 The SDK waits out a `Retry-After` of up to 10 seconds itself. A longer one fails the call at once,
 and the error's `retryAfter` says how many seconds to wait. After many reveals in a short time
@@ -278,8 +279,8 @@ VeraHubPreview(reveal = VeraHubPreview.RevealBehaviour.Unavailable(RevealUnavail
 VeraHubPreview(reveal = VeraHubPreview.RevealBehaviour.RateLimited(30.seconds))
 ```
 
-and `latency` for how long each answer takes. `sentViews` lists the offer views the client has
-sent.
+(`seconds` is `kotlin.time.Duration.Companion.seconds`), and `latency` for how long each answer
+takes. `sentViews` lists the offer views the client has sent.
 
 ### Create the client for a signed-in user
 
@@ -308,14 +309,14 @@ The calls are `suspend` functions and safe to call from the main thread; the tok
 on a background dispatcher of the client:
 
 ```kotlin
-val feed = client.offers(category = "sports-outdoors")   // a new feed load
+val feed = client.offers(category = "sports-outdoors")    // a new feed load
 val firstPage = feed.loadNext()
 if (!feed.isComplete) feed.loadNext()                     // the SDK keeps the cursor
 val carousel = client.offers(pageSize = 10)               // up to 10 per page instead of 50
 
 val categories = client.categories()                      // List<CategorySummary>
-val detail = client.offerDetail(offer)                    // also offerDetail(offerId) for a deep link
-val shopLink = detail.user(benefit)?.clickOut             // a benefit's click-out
+val detail = client.offerDetail(offer)                    // or offerDetail(offerId) for a deep link
+val clickOut = detail.user(benefit)?.clickOut             // a benefit's click-out: open its url
 
 when (val result = client.reveal(benefit)) {
   is RevealResult.Revealed -> show(result.holding.coupon?.code, result.holding.clickOut)
@@ -328,7 +329,8 @@ val code = holdings.firstOrNull()?.holding?.coupon?.code
 ```
 
 A `CategorySummary` has a `key` (what `offers(category = …)` takes), a German `name`, and an
-`offerCount`; hide a category with 0.
+`offerCount`; hide a category with 0. A `HoldingEntry` has the `holding` (its `coupon?.code` and
+`clickOut`), the `benefit` it came from, and the `offer`.
 
 Open a click-out's `url` unaltered in the system browser or a Custom Tab, never in a `WebView`.
 Calls throw `VeraHubException`; branch on its `kind`, which has the kinds of the
