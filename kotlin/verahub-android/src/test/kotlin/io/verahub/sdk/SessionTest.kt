@@ -232,6 +232,23 @@ class SessionTest : ApiTest() {
   }
 
   @Test
+  fun theLogNamesEachRequestByThePathItWasSentTo() = runClientTest {
+    val api = FakeApi()
+    api.on("GET", "/v1/me/offers/o/1", Answer.ok("responses/getOffer.200"))
+    api.on("POST", "/v1/me/benefits/b-1/reveal", Answer.ok("responses/revealBenefit.200"))
+    val log = LogLines()
+    val client = makeClient(api, log = log)
+    client.offerDetail("o/1")
+    client.reveal("b-1")
+    assertTrue(log.lines.any { it.startsWith("GET /v1/me/offers/o%2F1: 200") }, "${log.lines}")
+    assertTrue(
+      log.lines.any { it.startsWith("POST /v1/me/benefits/b-1/reveal: 200") },
+      "${log.lines}",
+    )
+    client.signOut()
+  }
+
+  @Test
   fun anInvalidUserIdFailsWithoutARequest() = runClientTest {
     val api = FakeApi()
     val client = makeClient(api, userId = "-starts-with-a-dash")

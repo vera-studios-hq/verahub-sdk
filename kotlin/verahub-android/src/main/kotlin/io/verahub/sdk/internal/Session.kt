@@ -234,8 +234,7 @@ internal class Session(
       put("VeraHub-Client", context.header())
     }
     val url = url(endpoint)
-    val name =
-      "${endpoint.method} /" + (endpoint.path.firstOrNull()?.let { "v1/me/$it" } ?: "v1/me")
+    val name = "${endpoint.method} ${path(endpoint)}"
 
     var attempt = 1
     while (true) {
@@ -275,12 +274,18 @@ internal class Session(
     }
   }
 
-  private fun url(endpoint: Endpoint): String {
-    val text = StringBuilder(baseUrl).append("/v1/me")
+  /** The request's path as sent, `/v1/me/…`, which also names it in the log. */
+  private fun path(endpoint: Endpoint): String {
+    val text = StringBuilder("/v1/me")
     // Each segment is one path segment: a `/`, `?`, or `%` in an id is encoded, never a separator.
     for (segment in endpoint.path) text
       .append('/')
       .append(percentEncode(segment, SEGMENT_CHARACTERS))
+    return text.toString()
+  }
+
+  private fun url(endpoint: Endpoint): String {
+    val text = StringBuilder(baseUrl).append(path(endpoint))
     endpoint.query.forEachIndexed { index, (name, value) ->
       text.append(if (index == 0) '?' else '&')
       text

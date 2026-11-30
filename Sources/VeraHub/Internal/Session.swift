@@ -191,7 +191,7 @@ final class Session: Sendable {
     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     request.setValue(userId, forHTTPHeaderField: "VeraHub-Expected-User")
     request.setValue(context.header, forHTTPHeaderField: "VeraHub-Client")
-    let name = "\(endpoint.method) /\(endpoint.path.first.map { "v1/me/\($0)" } ?? "v1/me")"
+    let name = "\(endpoint.method) /v1/me\(Self.encodedSegments(endpoint))"
 
     var attempt = 1
     while true {
@@ -245,10 +245,7 @@ final class Session: Sendable {
     guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
       return base
     }
-    // Each segment is one path segment: a `/`, `?`, or `%` in an id is encoded, never a separator.
-    components.percentEncodedPath += endpoint.path.map {
-      "/" + ($0.addingPercentEncoding(withAllowedCharacters: Self.segmentCharacters) ?? "")
-    }.joined()
+    components.percentEncodedPath += Self.encodedSegments(endpoint)
     if !endpoint.query.isEmpty {
       components.queryItems = endpoint.query
       // `+` would read as a space in a query value.
@@ -256,6 +253,14 @@ final class Session: Sendable {
         .replacingOccurrences(of: "+", with: "%2B")
     }
     return components.url ?? base
+  }
+
+  /// The endpoint's path after `/v1/me`, as sent, which also names the request in the log.
+  private static func encodedSegments(_ endpoint: Endpoint) -> String {
+    // Each segment is one path segment: a `/`, `?`, or `%` in an id is encoded, never a separator.
+    endpoint.path.map {
+      "/" + ($0.addingPercentEncoding(withAllowedCharacters: segmentCharacters) ?? "")
+    }.joined()
   }
 
   /// The characters a path segment keeps unencoded (RFC 3986 `pchar` without `%`).
