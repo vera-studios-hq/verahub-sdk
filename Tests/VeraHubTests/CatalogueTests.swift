@@ -65,6 +65,38 @@ import Testing
         .query["feedId"] == nil)
   }
 
+  @Test func offerDetailByIdAndFeedIdNamesThatFeedLoad() async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/offers", .ok(json: lastPage("responses/listOffers.200")))
+    api.on(
+      "GET", "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70", .ok("responses/getOffer.200"))
+    let client = makeClient(api)
+    let listed = try #require(try await client.offers().loadNext().first)
+    // The app keeps only plain values between its list and its detail screen.
+    let (offerId, feedId) = (listed.id, listed.feedId)
+
+    let detail = try await client.offerDetail(offerId: offerId, feedId: feedId)
+
+    #expect(detail.offer.feedId == "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc")
+    #expect(
+      api.received("GET", "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")[0]
+        .query["feedId"] == ["AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"])
+  }
+
+  @Test func offerDetailSendsNoFeedIdTheAPIWouldRefuse() async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/offers/o-1", .ok("responses/getOffer.200"))
+    let client = makeClient(api)
+    for feedId in [nil, String(repeating: "ä", count: 65)] {
+      let detail = try await client.offerDetail(offerId: "o-1", feedId: feedId)
+      #expect(detail.offer.feedId == nil)
+    }
+    _ = try await client.offerDetail(offerId: "o-1", feedId: String(repeating: "😀", count: 64))
+    #expect(
+      api.received("GET", "/v1/me/offers/o-1").map { $0.query["feedId"] }
+        == [nil, nil, [String(repeating: "😀", count: 64)]])
+  }
+
   @Test func categoriesReadTheCategoryFixture() async throws {
     let api = FakeAPI()
     api.on("GET", "/v1/me/categories", .ok("responses/listCategories.200"))

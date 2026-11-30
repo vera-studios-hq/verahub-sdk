@@ -192,6 +192,16 @@ struct ViewHarness {
     #expect(harness.sentViews.isEmpty)
   }
 
+  @Test func offersOpenedByIdAndFeedIdAreNotCounted() async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/offers/o-1", .ok("responses/getOffer.200"))
+    let harness = ViewHarness(api: api)
+    let offer = try await harness.client.offerDetail(offerId: "o-1", feedId: "feed-1").offer
+    harness.client.offerBecameVisible(offer)
+    await harness.pass(10)
+    #expect(harness.sentViews.isEmpty)
+  }
+
   @Test func signingOutDropsViewsAndTimers() async throws {
     let harness = ViewHarness()
     let offers = try await harness.feed()

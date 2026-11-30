@@ -208,6 +208,18 @@ class OfferViewTest : ApiTest() {
   }
 
   @Test
+  fun offersOpenedByIdAndFeedIdAreNotCounted() = runClientTest {
+    val api = FakeApi()
+    api.on("GET", "/v1/me/offers/o-1", Answer.ok("responses/getOffer.200"))
+    val harness = ViewHarness(this, api = api)
+    val offer = harness.client.offerDetail("o-1", "feed-1").offer
+    harness.client.offerBecameVisible(offer)
+    harness.pass(10.0)
+    assertTrue(harness.sentViews.isEmpty())
+    harness.client.signOut()
+  }
+
+  @Test
   fun signingOutDropsViewsAndTimers() = runClientTest {
     val harness = ViewHarness(this)
     val offers = harness.feed()

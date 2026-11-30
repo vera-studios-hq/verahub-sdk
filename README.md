@@ -131,6 +131,19 @@ let detail = try await client.offerDetail(for: offer)    // or offerDetail(offer
 let carousel = client.offers(pageSize: 10)               // up to 10 per page instead of 50
 ```
 
+When your list hands its detail screen only plain values, such as a route, state restoration, or
+a screen that receives only the id, pass the offer's `feedId` with its id, so the open and its
+click-outs are traced to the list:
+
+```swift
+let route = OfferRoute(offerId: offer.id, feedId: offer.feedId)   // your own route, plain strings
+let detail = try await client.offerDetail(offerId: route.offerId, feedId: route.feedId)
+```
+
+`feedId` is opaque: store it as it is, do not parse it, and keep it no longer than the list it came
+from. It is `nil` for an offer not taken from a list, and `offerDetail(offerId:)` without it is
+for an offer opened from elsewhere, such as a deep link or a holding.
+
 A `CategorySummary` has a `key` (what `offers(category:)` takes), a German `name`, and an
 `offerCount`; hide a category with 0.
 
@@ -317,6 +330,7 @@ val carousel = client.offers(pageSize = 10)               // up to 10 per page i
 
 val categories = client.categories()                      // List<CategorySummary>
 val detail = client.offerDetail(offer)                    // or offerDetail(offerId) for a deep link
+val byId = client.offerDetail(route.offerId, route.feedId) // a route that carries offer.id and offer.feedId
 val clickOut = detail.user(benefit)?.clickOut             // a benefit's click-out: open its url
 
 when (val result = client.reveal(benefit)) {
@@ -331,7 +345,9 @@ val code = holdings.firstOrNull()?.holding?.coupon?.code
 
 A `CategorySummary` has a `key` (what `offers(category = …)` takes), a German `name`, and an
 `offerCount`; hide a category with 0. A `HoldingEntry` has the `holding` (its `coupon?.code` and
-`clickOut`), the `benefit` it came from, and the `offer`.
+`clickOut`), the `benefit` it came from, and the `offer`. When a navigation route or a
+`SavedStateHandle` carries only plain values to the detail screen, keep the offer's `feedId` with
+its id and pass both, as in Swift, so the open is traced to the list.
 
 Open a click-out's `url` unaltered in the system browser or a Custom Tab, never in a `WebView`.
 Calls throw `VeraHubException`; branch on its `kind`, which has the kinds of the

@@ -87,6 +87,46 @@ class CatalogueTest : ApiTest() {
   }
 
   @Test
+  fun offerDetailByIdAndFeedIdNamesThatFeedLoad() = runClientTest {
+    val api = FakeApi()
+    api.on("GET", "/v1/me/offers", Answer.okJson(lastPage("responses/listOffers.200")))
+    api.on(
+      "GET",
+      "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+      Answer.ok("responses/getOffer.200"),
+    )
+    val client = makeClient(api)
+    val listed = client.offers().loadNext().first()
+    // The app keeps only plain values between its list and its detail screen.
+    val (offerId, feedId) = listed.id to listed.feedId
+
+    val detail = client.offerDetail(offerId, feedId)
+
+    assertEquals("AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc", detail.offer.feedId)
+    assertEquals(
+      listOf("AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"),
+      api.received("GET", "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")[0].query["feedId"],
+    )
+    client.signOut()
+  }
+
+  @Test
+  fun offerDetailSendsNoFeedIdTheApiWouldRefuse() = runClientTest {
+    val api = FakeApi()
+    api.on("GET", "/v1/me/offers/o-1", Answer.ok("responses/getOffer.200"))
+    val client = makeClient(api)
+    for (feedId in listOf(null, "ä".repeat(65))) {
+      assertNull(client.offerDetail("o-1", feedId).offer.feedId)
+    }
+    client.offerDetail("o-1", "😀".repeat(64))
+    assertEquals(
+      listOf(null, null, listOf("😀".repeat(64))),
+      api.received("GET", "/v1/me/offers/o-1").map { it.query["feedId"] },
+    )
+    client.signOut()
+  }
+
+  @Test
   fun categoriesReadTheCategoryFixture() = runClientTest {
     val api = FakeApi()
     api.on("GET", "/v1/me/categories", Answer.ok("responses/listCategories.200"))

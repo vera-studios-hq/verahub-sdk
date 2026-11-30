@@ -209,22 +209,33 @@ private constructor(
   }
 
   /** The detail of an offer from a list, with what belongs to the user. */
-  public suspend fun offerDetail(offer: Offer): OfferDetail = offerDetail(offer.id, offer.feed)
+  public suspend fun offerDetail(offer: Offer): OfferDetail = loadOfferDetail(offer.id, offer.feed)
 
   /**
    * The detail of an offer by its id, for an offer opened from elsewhere, such as a deep link or a
    * holding.
    */
-  public suspend fun offerDetail(offerId: String): OfferDetail = offerDetail(offerId, null)
+  public suspend fun offerDetail(offerId: String): OfferDetail = loadOfferDetail(offerId, null)
 
-  private suspend fun offerDetail(offerId: String, feed: FeedLoad?): OfferDetail {
+  /**
+   * The detail of an offer from a list by its id and the list's [Offer.feedId], for a detail screen
+   * that gets only plain values, so the open is traced to that list. A `null` [feedId] is the same
+   * as [offerDetail] by id alone. Views of the detail's offer are not counted; report them on the
+   * list's offers.
+   */
+  public suspend fun offerDetail(offerId: String, feedId: String?): OfferDetail =
+    loadOfferDetail(offerId, feedId?.let { FeedLoad(it, null) })
+
+  private suspend fun loadOfferDetail(offerId: String, feed: FeedLoad?): OfferDetail {
     val query = Endpoint.benefitKinds.toMutableList()
     // The feed load it was opened from, so the open traces back to its list; VeraHub ignores one
     // that is too old.
-    if (feed != null) query += "feedId" to feed.id
+    // One longer than the API takes is left out, so a feedId the app stored never fails the call.
+    val traced = feed?.takeIf { it.id.codePointCount(0, it.id.length) <= 64 }
+    if (traced != null) query += "feedId" to traced.id
     val endpoint = Endpoint.get("offers", Session.pathId(offerId), query = query)
     val json = session.json(endpoint)
-    return session.read(endpoint, json) { Wire.offerDetail(it, feed) }
+    return session.read(endpoint, json) { Wire.offerDetail(it, traced) }
   }
 
   // Coupons

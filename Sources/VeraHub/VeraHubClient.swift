@@ -127,23 +127,34 @@ public final class VeraHubClient: Sendable {
 
   /// The detail of an offer from a list, with what belongs to the user.
   public func offerDetail(for offer: Offer) async throws -> OfferDetail {
-    try await offerDetail(offerId: offer.id, feed: offer.feed)
+    try await loadOfferDetail(offerId: offer.id, feed: offer.feed)
   }
 
   /// The detail of an offer by its id, for an offer opened from elsewhere, such as a deep link
   /// or a holding.
   public func offerDetail(offerId: String) async throws -> OfferDetail {
-    try await offerDetail(offerId: offerId, feed: nil)
+    try await loadOfferDetail(offerId: offerId, feed: nil)
   }
 
-  private func offerDetail(offerId: String, feed: FeedLoad?) async throws -> OfferDetail {
+  /// The detail of an offer from a list by its id and the list's ``Offer/feedId``, for a detail
+  /// screen that gets only plain values, so the open is traced to that list. A `nil` `feedId` is
+  /// the same as ``offerDetail(offerId:)``. Views of the detail's offer are not counted; report
+  /// them on the list's offers.
+  public func offerDetail(offerId: String, feedId: String?) async throws -> OfferDetail {
+    try await loadOfferDetail(
+      offerId: offerId, feed: feedId.map { FeedLoad(id: $0, loadedAt: nil) })
+  }
+
+  private func loadOfferDetail(offerId: String, feed: FeedLoad?) async throws -> OfferDetail {
     var query = Endpoint.benefitKinds
     // The feed load it was opened from, so the open traces back to its list; VeraHub ignores
     // one that is too old.
-    if let feed { query.append(URLQueryItem(name: "feedId", value: feed.id)) }
+    // One longer than the API takes is left out, so a feedId the app stored never fails the call.
+    let traced = feed.flatMap { $0.id.unicodeScalars.count <= 64 ? $0 : nil }
+    if let traced { query.append(URLQueryItem(name: "feedId", value: traced.id)) }
     return try await session.decode(
       WireOfferDetail.self, .get("offers", try Session.pathId(offerId), query: query)
-    ).model(feed: feed)
+    ).model(feed: traced)
   }
 
   // MARK: Coupons
