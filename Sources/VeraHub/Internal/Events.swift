@@ -37,8 +37,8 @@ final class ViewTracker: Sendable {
   }
 
   func becameVisible(_ offer: Offer) {
-    guard let feed = offer.feed else {
-      log.debug("Offer \(offer.id) was not loaded from a list; its visibility is not counted.")
+    guard let feed = offer.feed, feed.loadedAt != nil else {
+      log.debug("Offer \(offer.id) was not listed by this client; its visibility is not counted.")
       return
     }
     guard !feed.isExpired(at: clock.now()) else {

@@ -114,18 +114,28 @@ public struct Offer: Sendable, Hashable, Identifiable {
   /// The feed load the offer was listed in, which its views and its detail name.
   let feed: FeedLoad?
 
-  var feedId: String? { feed?.id }
+  /// The id of the list load the offer came from; `nil` for an offer not taken from a list.
+  /// Opaque: do not parse it. Keep it with the offer's id when your detail screen gets only plain
+  /// values, and pass both to ``VeraHubClient/offerDetail(offerId:feedId:)``, so the open is
+  /// traced to that list; in that detail's offer it is the `feedId` passed.
+  public var feedId: String? { feed?.id }
 }
 
 /// One load of an offer list from its first page: its id, the same on every page, and when the
-/// SDK loaded it.
+/// SDK loaded it; `nil` for a `feedId` the app passed, whose load time the SDK does not know.
 struct FeedLoad: Sendable, Hashable {
   let id: String
-  let loadedAt: Date
+  let loadedAt: Date?
 
+  /// A load of unknown time counts as expired, so its views are never counted.
   func isExpired(at now: Date) -> Bool {
-    now.timeIntervalSince(loadedAt) >= ViewTracker.feedLifetime
+    guard let loadedAt else { return true }
+    return now.timeIntervalSince(loadedAt) >= ViewTracker.feedLifetime
   }
+
+  // One id is one load: an offer opened by its id and feedId equals the same offer from the list.
+  static func == (lhs: FeedLoad, rhs: FeedLoad) -> Bool { lhs.id == rhs.id }
+  func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 /// Where a tap on a benefit or a holding leads.

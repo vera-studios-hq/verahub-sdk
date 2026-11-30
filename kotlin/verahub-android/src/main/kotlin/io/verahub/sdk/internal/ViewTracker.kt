@@ -30,8 +30,10 @@ internal class ViewTracker(
 
   fun becameVisible(offer: Offer) {
     val feed = offer.feed
-    if (feed == null) {
-      log.debug { "Offer ${offer.id} was not loaded from a list; its visibility is not counted." }
+    if (feed?.loadedAt == null) {
+      log.debug {
+        "Offer ${offer.id} was not listed by this client; its visibility is not counted."
+      }
       return
     }
     if (feed.isExpired(clock.now())) {

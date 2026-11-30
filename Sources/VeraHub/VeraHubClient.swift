@@ -127,16 +127,28 @@ public final class VeraHubClient: Sendable {
 
   /// The detail of an offer from a list, with what belongs to the user.
   public func offerDetail(for offer: Offer) async throws -> OfferDetail {
-    try await offerDetail(offerId: offer.id, feed: offer.feed)
+    try await loadOfferDetail(offerId: offer.id, feed: offer.feed)
   }
 
   /// The detail of an offer by its id, for an offer opened from elsewhere, such as a deep link
   /// or a holding.
   public func offerDetail(offerId: String) async throws -> OfferDetail {
-    try await offerDetail(offerId: offerId, feed: nil)
+    try await loadOfferDetail(offerId: offerId, feed: nil)
   }
 
-  private func offerDetail(offerId: String, feed: FeedLoad?) async throws -> OfferDetail {
+  /// The detail of an offer from a list by its id and the list's ``Offer/feedId``, for a detail
+  /// screen that gets only plain values, so the open is traced to that list. A `nil` or empty
+  /// `feedId` is the same as ``offerDetail(offerId:)``, and so is one longer than VeraHub takes
+  /// (64 characters). Views of the detail's offer are not counted; report them on the list's
+  /// offers.
+  public func offerDetail(offerId: String, feedId: String?) async throws -> OfferDetail {
+    // A feedId VeraHub would refuse is left out, so a value the app stored never fails the call.
+    let feed = feedId.flatMap { (1...64).contains($0.unicodeScalars.count) ? $0 : nil }
+    return try await loadOfferDetail(
+      offerId: offerId, feed: feed.map { FeedLoad(id: $0, loadedAt: nil) })
+  }
+
+  private func loadOfferDetail(offerId: String, feed: FeedLoad?) async throws -> OfferDetail {
     var query = Endpoint.benefitKinds
     // The feed load it was opened from, so the open traces back to its list; VeraHub ignores
     // one that is too old.

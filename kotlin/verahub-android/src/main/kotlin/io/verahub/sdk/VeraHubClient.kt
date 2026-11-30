@@ -209,15 +209,27 @@ private constructor(
   }
 
   /** The detail of an offer from a list, with what belongs to the user. */
-  public suspend fun offerDetail(offer: Offer): OfferDetail = offerDetail(offer.id, offer.feed)
+  public suspend fun offerDetail(offer: Offer): OfferDetail = loadOfferDetail(offer.id, offer.feed)
 
   /**
    * The detail of an offer by its id, for an offer opened from elsewhere, such as a deep link or a
    * holding.
    */
-  public suspend fun offerDetail(offerId: String): OfferDetail = offerDetail(offerId, null)
+  public suspend fun offerDetail(offerId: String): OfferDetail = loadOfferDetail(offerId, null)
 
-  private suspend fun offerDetail(offerId: String, feed: FeedLoad?): OfferDetail {
+  /**
+   * The detail of an offer from a list by its id and the list's [Offer.feedId], for a detail screen
+   * that gets only plain values, so the open is traced to that list. A `null` or empty [feedId] is
+   * the same as [offerDetail] by id alone, and so is one longer than VeraHub takes (64 characters).
+   * Views of the detail's offer are not counted; report them on the list's offers.
+   */
+  public suspend fun offerDetail(offerId: String, feedId: String?): OfferDetail {
+    // A feedId VeraHub would refuse is left out, so a value the app stored never fails the call.
+    val feed = feedId?.takeIf { it.codePointCount(0, it.length) in 1..64 }
+    return loadOfferDetail(offerId, feed?.let { FeedLoad(it, null) })
+  }
+
+  private suspend fun loadOfferDetail(offerId: String, feed: FeedLoad?): OfferDetail {
     val query = Endpoint.benefitKinds.toMutableList()
     // The feed load it was opened from, so the open traces back to its list; VeraHub ignores one
     // that is too old.
