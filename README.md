@@ -331,7 +331,7 @@ val carousel = client.offers(pageSize = 10)               // up to 10 per page i
 
 val categories = client.categories()                      // List<CategorySummary>
 val detail = client.offerDetail(offer)                    // or offerDetail(offerId) for a deep link
-val byId = client.offerDetail(route.offerId, route.feedId) // a route that carries offer.id and offer.feedId
+val byId = client.offerDetail(route.offerId, route.feedId) // a route that kept id and feedId
 val clickOut = detail.user(benefit)?.clickOut             // a benefit's click-out: open its url
 
 when (val result = client.reveal(benefit)) {

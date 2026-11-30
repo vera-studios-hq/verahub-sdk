@@ -58,10 +58,10 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   can be up to 60 seconds); a `429` is the kind `rateLimited` (`RATE_LIMITED` in Kotlin).
 - Offer views: one second at least half visible, once per feed load and offer, only with
   analytics consent and after the consent was sent; never for an offer whose feed load the SDK
-  did not list itself, such as a detail opened with an app-passed `feedId`; `sentAt` is stamped at each attempt. The
-  queue is in memory, sent every 5 seconds, at 20 events, and when the app goes to the
-  background; an event is dropped after 3 failed sends. The send when the app goes to the
-  background runs in background time from Foundation's expiring activity
+  did not list itself, such as a detail opened with an app-passed `feedId`; `sentAt` is stamped
+  at each attempt. The queue is in memory, sent every 5 seconds, at 20 events, and when the app
+  goes to the background; an event is dropped after 3 failed sends. The send when the app goes
+  to the background runs in background time from Foundation's expiring activity
   (`ProcessInfo.performExpiringActivity`, so no UIKit), asked for only with views to send, and
   given back once: when the send is over, or when the time runs out, which cuts the send off and
   keeps its views queued. Android has no such grant without a dependency: the Kotlin SDK sends
@@ -72,8 +72,7 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 - Ids from outside (an offer id from a deep link) are one encoded path segment; an id no offer can
   have is `offerNotFound` without a request. A `feedId` the app passes with an offer id is left
   out when it is empty or longer than 64 code points, as VeraHub counts them, instead of failing
-  the call. One list item the SDK cannot read is skipped and
-  logged, not a failed page.
+  the call. One list item the SDK cannot read is skipped and logged, not a failed page.
 - Background sends (consent, events) recheck before every attempt, and abandon it when the client
   signed out, the analytics consent is withdrawn (events), or a newer consent exists (consent).
   After a transient failure or a refused token they pause for 5 seconds, doubling to 5 minutes
