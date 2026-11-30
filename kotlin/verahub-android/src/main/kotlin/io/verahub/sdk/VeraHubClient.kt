@@ -219,23 +219,24 @@ private constructor(
 
   /**
    * The detail of an offer from a list by its id and the list's [Offer.feedId], for a detail screen
-   * that gets only plain values, so the open is traced to that list. A `null` [feedId] is the same
-   * as [offerDetail] by id alone. Views of the detail's offer are not counted; report them on the
-   * list's offers.
+   * that gets only plain values, so the open is traced to that list. A `null` or empty [feedId] is
+   * the same as [offerDetail] by id alone, and so is one longer than VeraHub takes (64 characters).
+   * Views of the detail's offer are not counted; report them on the list's offers.
    */
-  public suspend fun offerDetail(offerId: String, feedId: String?): OfferDetail =
-    loadOfferDetail(offerId, feedId?.let { FeedLoad(it, null) })
+  public suspend fun offerDetail(offerId: String, feedId: String?): OfferDetail {
+    // A feedId VeraHub would refuse is left out, so a value the app stored never fails the call.
+    val feed = feedId?.takeIf { it.codePointCount(0, it.length) in 1..64 }
+    return loadOfferDetail(offerId, feed?.let { FeedLoad(it, null) })
+  }
 
   private suspend fun loadOfferDetail(offerId: String, feed: FeedLoad?): OfferDetail {
     val query = Endpoint.benefitKinds.toMutableList()
     // The feed load it was opened from, so the open traces back to its list; VeraHub ignores one
     // that is too old.
-    // One longer than the API takes is left out, so a feedId the app stored never fails the call.
-    val traced = feed?.takeIf { it.id.codePointCount(0, it.id.length) <= 64 }
-    if (traced != null) query += "feedId" to traced.id
+    if (feed != null) query += "feedId" to feed.id
     val endpoint = Endpoint.get("offers", Session.pathId(offerId), query = query)
     val json = session.json(endpoint)
-    return session.read(endpoint, json) { Wire.offerDetail(it, traced) }
+    return session.read(endpoint, json) { Wire.offerDetail(it, feed) }
   }
 
   // Coupons

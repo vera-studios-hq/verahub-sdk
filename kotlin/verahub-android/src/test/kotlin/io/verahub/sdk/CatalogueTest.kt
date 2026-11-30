@@ -107,20 +107,24 @@ class CatalogueTest : ApiTest() {
       listOf("AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"),
       api.received("GET", "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")[0].query["feedId"],
     )
+    // The same offer as opened from the list itself.
+    assertEquals(client.offerDetail(listed).offer, detail.offer)
+    assertEquals(client.offerDetail(listed).offer.hashCode(), detail.offer.hashCode())
     client.signOut()
   }
 
   @Test
-  fun offerDetailSendsNoFeedIdTheApiWouldRefuse() = runClientTest {
+  fun offerDetailLeavesOutAnEmptyOrOverlongFeedId() = runClientTest {
     val api = FakeApi()
     api.on("GET", "/v1/me/offers/o-1", Answer.ok("responses/getOffer.200"))
     val client = makeClient(api)
-    for (feedId in listOf(null, "ä".repeat(65))) {
-      assertNull(client.offerDetail("o-1", feedId).offer.feedId)
-    }
-    client.offerDetail("o-1", "😀".repeat(64))
+    // VeraHub takes up to 64 code points: 40 "é" written as e and a combining accent are 80.
+    val leftOut = listOf(null, "", "a".repeat(65), "ä".repeat(65), "e\u0301".repeat(40))
+    for (feedId in leftOut) assertNull(client.offerDetail("o-1", feedId).offer.feedId)
+    val sent = listOf("a".repeat(64), "😀".repeat(64))
+    for (feedId in sent) assertEquals(feedId, client.offerDetail("o-1", feedId).offer.feedId)
     assertEquals(
-      listOf(null, null, listOf("😀".repeat(64))),
+      leftOut.map { null } + sent.map { listOf(it) },
       api.received("GET", "/v1/me/offers/o-1").map { it.query["feedId"] },
     )
     client.signOut()

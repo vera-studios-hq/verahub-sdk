@@ -215,6 +215,8 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
         #expect(detail.offer.id == offer.id)
         #expect(detail.offer.feedId == offer.feedId)
         #expect(try await client.offerDetail(offerId: offer.id).offer.id == offer.id)
+        let byIds = try await client.offerDetail(offerId: offer.id, feedId: offer.feedId)
+        #expect(byIds.offer.feedId == offer.feedId)
       }
       var held: Set<String> = []
       try await whereBuilt("POST", "/v1/me/benefits/{benefitId}/reveal") {

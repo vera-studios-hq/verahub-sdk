@@ -117,7 +117,7 @@ public struct Offer: Sendable, Hashable, Identifiable {
   /// The id of the list load the offer came from; `nil` for an offer not taken from a list.
   /// Opaque: do not parse it. Keep it with the offer's id when your detail screen gets only plain
   /// values, and pass both to ``VeraHubClient/offerDetail(offerId:feedId:)``, so the open is
-  /// traced to that list.
+  /// traced to that list; in that detail's offer it is the `feedId` passed.
   public var feedId: String? { feed?.id }
 }
 
@@ -132,6 +132,10 @@ struct FeedLoad: Sendable, Hashable {
     guard let loadedAt else { return true }
     return now.timeIntervalSince(loadedAt) >= ViewTracker.feedLifetime
   }
+
+  // One id is one load: an offer opened by its id and feedId equals the same offer from the list.
+  static func == (lhs: FeedLoad, rhs: FeedLoad) -> Bool { lhs.id == rhs.id }
+  func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 /// Where a tap on a benefit or a holding leads.

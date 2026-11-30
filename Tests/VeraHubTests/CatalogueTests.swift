@@ -81,20 +81,29 @@ import Testing
     #expect(
       api.received("GET", "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")[0]
         .query["feedId"] == ["AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"])
+    // The same offer as opened from the list itself.
+    #expect(try await client.offerDetail(for: listed).offer == detail.offer)
   }
 
-  @Test func offerDetailSendsNoFeedIdTheAPIWouldRefuse() async throws {
+  @Test func offerDetailLeavesOutAnEmptyOrOverlongFeedId() async throws {
     let api = FakeAPI()
     api.on("GET", "/v1/me/offers/o-1", .ok("responses/getOffer.200"))
     let client = makeClient(api)
-    for feedId in [nil, String(repeating: "ä", count: 65)] {
-      let detail = try await client.offerDetail(offerId: "o-1", feedId: feedId)
-      #expect(detail.offer.feedId == nil)
+    // VeraHub takes up to 64 code points: 40 "é" written as e and a combining accent are 80.
+    let leftOut = [
+      nil, "", String(repeating: "a", count: 65), String(repeating: "ä", count: 65),
+      String(repeating: "e\u{301}", count: 40),
+    ]
+    for feedId in leftOut {
+      #expect(try await client.offerDetail(offerId: "o-1", feedId: feedId).offer.feedId == nil)
     }
-    _ = try await client.offerDetail(offerId: "o-1", feedId: String(repeating: "😀", count: 64))
+    let sent = [String(repeating: "a", count: 64), String(repeating: "😀", count: 64)]
+    for feedId in sent {
+      #expect(try await client.offerDetail(offerId: "o-1", feedId: feedId).offer.feedId == feedId)
+    }
     #expect(
       api.received("GET", "/v1/me/offers/o-1").map { $0.query["feedId"] }
-        == [nil, nil, [String(repeating: "😀", count: 64)]])
+        == leftOut.map { _ in nil } + sent.map { [$0] })
   }
 
   @Test func categoriesReadTheCategoryFixture() async throws {

@@ -140,9 +140,10 @@ let route = OfferRoute(offerId: offer.id, feedId: offer.feedId)   // your own ro
 let detail = try await client.offerDetail(offerId: route.offerId, feedId: route.feedId)
 ```
 
-`feedId` is opaque: store it as it is, do not parse it, and keep it no longer than the list it came
-from. It is `nil` for an offer not taken from a list, and `offerDetail(offerId:)` without it is
-for an offer opened from elsewhere, such as a deep link or a holding.
+`feedId` is opaque: store it as it is and do not parse it. VeraHub ignores one more than 24 hours
+old; the detail still loads. It is `nil` for an offer not taken from a list, and
+`offerDetail(offerId:)` without it is for an offer opened from elsewhere, such as a deep link or a
+holding.
 
 A `CategorySummary` has a `key` (what `offers(category:)` takes), a German `name`, and an
 `offerCount`; hide a category with 0.
@@ -347,7 +348,9 @@ A `CategorySummary` has a `key` (what `offers(category = …)` takes), a German 
 `offerCount`; hide a category with 0. A `HoldingEntry` has the `holding` (its `coupon?.code` and
 `clickOut`), the `benefit` it came from, and the `offer`. When a navigation route or a
 `SavedStateHandle` carries only plain values to the detail screen, keep the offer's `feedId` with
-its id and pass both, as in Swift, so the open is traced to the list.
+its id and pass both, as in Swift, so the open is traced to the list. `feedId` is opaque: store it
+as it is and do not parse it. VeraHub ignores one more than 24 hours old; the detail still loads.
+It is `null` for an offer not taken from a list.
 
 Open a click-out's `url` unaltered in the system browser or a Custom Tab, never in a `WebView`.
 Calls throw `VeraHubException`; branch on its `kind`, which has the kinds of the

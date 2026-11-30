@@ -129,7 +129,8 @@ internal constructor(
   /**
    * The id of the list load the offer came from; `null` for an offer not taken from a list. Opaque:
    * do not parse it. Keep it with the offer's id when your detail screen gets only plain values,
-   * and pass both to [VeraHubClient.offerDetail], so the open is traced to that list.
+   * and pass both to [VeraHubClient.offerDetail], so the open is traced to that list; in that
+   * detail's offer it is the `feedId` passed.
    */
   public val feedId: String?
     get() = feed?.id
@@ -139,10 +140,17 @@ internal constructor(
  * One load of an offer list from its first page: its id, the same on every page, and when the SDK
  * loaded it; `null` for a `feedId` the app passed, whose load time the SDK does not know.
  */
-internal data class FeedLoad(val id: String, val loadedAt: Instant?) {
+internal class FeedLoad(val id: String, val loadedAt: Instant?) {
   /** A load of unknown time counts as expired, so its views are never counted. */
   fun isExpired(now: Instant): Boolean =
     loadedAt == null || Duration.between(loadedAt, now) >= FEED_LIFETIME
+
+  // One id is one load: an offer opened by its id and feedId equals the same offer from the list.
+  override fun equals(other: Any?): Boolean = other is FeedLoad && other.id == id
+
+  override fun hashCode(): Int = id.hashCode()
+
+  override fun toString(): String = "FeedLoad(id=$id, loadedAt=$loadedAt)"
 
   companion object {
     /**

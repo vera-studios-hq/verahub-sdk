@@ -268,6 +268,7 @@ class DeploymentTest {
         assertEquals(offer.id, detail.offer.id)
         assertEquals(offer.feedId, detail.offer.feedId)
         assertEquals(offer.id, client.offerDetail(offer.id).offer.id)
+        assertEquals(offer.feedId, client.offerDetail(offer.id, offer.feedId).offer.feedId)
       }
       val held = mutableSetOf<String>()
       whereBuilt("POST", "/v1/me/benefits/{benefitId}/reveal") {
