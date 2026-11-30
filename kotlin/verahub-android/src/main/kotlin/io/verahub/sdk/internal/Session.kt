@@ -150,9 +150,7 @@ internal class Session(
     }
 
   private fun unreadable(endpoint: Endpoint, e: WireException): VeraHubException {
-    log.error {
-      "${endpoint.method} ${endpoint.path.firstOrNull() ?: ""}: cannot read the answer: ${e.message}"
-    }
+    log.error { "${logName(endpoint)}: cannot read the answer: ${e.message}" }
     return VeraHubException(
       Kind.UNEXPECTED,
       "VeraHub's answer does not match what this SDK version expects: ${e.message}.",
@@ -234,8 +232,7 @@ internal class Session(
       put("VeraHub-Client", context.header())
     }
     val url = url(endpoint)
-    val name =
-      "${endpoint.method} /" + (endpoint.path.firstOrNull()?.let { "v1/me/$it" } ?: "v1/me")
+    val name = logName(endpoint)
 
     var attempt = 1
     while (true) {
@@ -276,11 +273,7 @@ internal class Session(
   }
 
   private fun url(endpoint: Endpoint): String {
-    val text = StringBuilder(baseUrl).append("/v1/me")
-    // Each segment is one path segment: a `/`, `?`, or `%` in an id is encoded, never a separator.
-    for (segment in endpoint.path) text
-      .append('/')
-      .append(percentEncode(segment, SEGMENT_CHARACTERS))
+    val text = StringBuilder(baseUrl).append(apiPath(endpoint))
     endpoint.query.forEachIndexed { index, (name, value) ->
       text.append(if (index == 0) '?' else '&')
       text
@@ -434,6 +427,20 @@ internal class Session(
 
     /** The characters a path segment keeps unencoded (RFC 3986 `pchar` without `%` and `;`). */
     private const val SEGMENT_CHARACTERS = "$UNRESERVED!$&'()*+,=:@"
+
+    /** The request's API path, `/v1/me/…`, with each segment encoded as it is sent. */
+    private fun apiPath(endpoint: Endpoint): String {
+      val text = StringBuilder("/v1/me")
+      // Each segment is one path segment: a `/`, `?`, or `%` in an id is encoded, never a
+      // separator.
+      for (segment in endpoint.path) text
+        .append('/')
+        .append(percentEncode(segment, SEGMENT_CHARACTERS))
+      return text.toString()
+    }
+
+    /** How the log names a request: its method and API path, never its query. */
+    fun logName(endpoint: Endpoint): String = "${endpoint.method} ${apiPath(endpoint)}"
 
     private fun percentEncode(text: String, allowed: String): String {
       val out = StringBuilder()

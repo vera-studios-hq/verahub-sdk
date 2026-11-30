@@ -199,7 +199,8 @@ the kind is `rateLimited` and the wait can be up to a minute, so tell the user w
 again.
 
 To see what the SDK does, pass `logLevel: .info` (or `.debug`) and filter the console for the
-subsystem `io.verahub.sdk`. Logs never contain a token or a code.
+subsystem `io.verahub.sdk`. Logs never contain a token or a code; they name each request by its
+path, offer and benefit ids included, so keep logging off in the app you release.
 
 ## Kotlin
 
@@ -340,7 +341,8 @@ your token callback throws is rethrown unchanged; a cancellation it throws itsel
 own `withTimeout`, fails the call as `UNEXPECTED`. A callback that returns an empty value, or one
 with characters a token cannot have (a trailing newline), fails the call as `MISCONFIGURED`; the
 client asks the callback again for the next call. Pass `logLevel = VeraHubLogLevel.INFO` to see
-what the SDK does in Logcat under the tag `VeraHub`.
+what the SDK does in Logcat under the tag `VeraHub`; as in Swift, keep it off in the app you
+release.
 
 ## Versions
 

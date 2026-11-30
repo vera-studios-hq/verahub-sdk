@@ -232,6 +232,41 @@ class SessionTest : ApiTest() {
   }
 
   @Test
+  fun theLogNamesEachRequestByThePathItWasSentTo() = runClientTest {
+    val api = FakeApi()
+    api.on("GET", "/v1/me/offers/a/b%?x é", Answer.ok("responses/getOffer.200"))
+    api.on("POST", "/v1/me/benefits/b-1/reveal", Answer.ok("responses/revealBenefit.200"))
+    val log = LogLines()
+    val client = makeClient(api, log = log)
+    client.offerDetail("a/b%?x é")
+    client.reveal("b-1")
+    // Each segment encoded byte by byte (RFC 3986): `/` %2F, `%` %25, `?` %3F, space %20, é %C3%A9.
+    val detail = "GET /v1/me/offers/a%2Fb%25%3Fx%20%C3%A9"
+    assertEquals(detail, "GET " + api.received("GET", "/v1/me/offers/a/b%?x é").single().rawPath)
+    assertTrue(log.lines.any { it.startsWith("$detail: 200") }, "${log.lines}")
+    assertTrue(
+      log.lines.any { it.startsWith("POST /v1/me/benefits/b-1/reveal: 200") },
+      "${log.lines}",
+    )
+    for (line in log.lines) assertTrue("benefitKinds" !in line && "feedId" !in line, line)
+    client.signOut()
+  }
+
+  @Test
+  fun anAnswerTheSdkCannotReadIsLoggedByItsPath() = runClientTest {
+    val api = FakeApi()
+    api.on("GET", "/v1/me/offers/o-1", Answer(200, "{}"))
+    val log = LogLines()
+    val client = makeClient(api, log = log)
+    assertEquals(Kind.UNEXPECTED, veraHubException { client.offerDetail("o-1") }.kind)
+    assertTrue(
+      log.lines.any { it.startsWith("GET /v1/me/offers/o-1: cannot read the answer") },
+      "${log.lines}",
+    )
+    client.signOut()
+  }
+
+  @Test
   fun anInvalidUserIdFailsWithoutARequest() = runClientTest {
     val api = FakeApi()
     val client = makeClient(api, userId = "-starts-with-a-dash")

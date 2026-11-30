@@ -76,7 +76,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   After a transient failure or a refused token they pause for 5 seconds, doubling to 5 minutes
   (at least the `Retry-After`) until a send succeeds or the consent changes; after a permanent
   refusal (other 4xx) they stop, and drop the queue, until the consent changes.
-- Logs are off by default and never contain a token or a code.
+- Logs are off by default and never contain a token, a code, or the `userId`. A request is named
+  by its method and its API path, offer and benefit ids included, never by its query.
 
 ## Commands
 

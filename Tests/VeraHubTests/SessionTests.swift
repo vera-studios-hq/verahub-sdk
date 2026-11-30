@@ -29,6 +29,15 @@ func holdingsPage(code: String) -> String {
 }
 
 @Suite struct SessionTests {
+  @Test func theLogNamesARequestByItsMethodAndEncodedPathWithoutItsQuery() {
+    // Each segment encoded byte by byte (RFC 3986): `/` %2F, `%` %25, `?` %3F, space %20, é %C3%A9.
+    #expect(
+      Session.logName(.get("offers", "a/b%?x é", query: Endpoint.benefitKinds))
+        == "GET /v1/me/offers/a%2Fb%25%3Fx%20%C3%A9")
+    #expect(
+      Session.logName(.post("benefits", "b-1", "reveal")) == "POST /v1/me/benefits/b-1/reveal")
+  }
+
   @Test func aSecondUserNeverSeesTheFirstUsersHoldings() async throws {
     let api = usersAPI(tokens: ["token-a": "user-a", "token-b": "user-b"])
     let first = makeClient(api, userId: "user-a", token: TokenCallback("token-a"))
