@@ -141,7 +141,7 @@ final class Session: Sendable {
     do {
       return try JSON.decoder.decode(Answer.self, from: data)
     } catch {
-      log.error("\(endpoint.method) \(endpoint.path.first ?? ""): cannot read the answer: \(error)")
+      log.error("\(Self.logName(endpoint)): cannot read the answer: \(error)")
       throw VeraHubError(
         .unexpected, "VeraHub's answer does not match what this SDK version expects: \(error).")
     }
@@ -191,7 +191,7 @@ final class Session: Sendable {
     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     request.setValue(userId, forHTTPHeaderField: "VeraHub-Expected-User")
     request.setValue(context.header, forHTTPHeaderField: "VeraHub-Client")
-    let name = "\(endpoint.method) /v1/me\(Self.encodedSegments(endpoint))"
+    let name = Self.logName(endpoint)
 
     var attempt = 1
     while true {
@@ -255,7 +255,12 @@ final class Session: Sendable {
     return components.url ?? base
   }
 
-  /// The endpoint's path after `/v1/me`, as sent, which also names the request in the log.
+  /// How the log names a request: its method and API path, `/v1/me/…`, never its query.
+  static func logName(_ endpoint: Endpoint) -> String {
+    "\(endpoint.method) /v1/me\(encodedSegments(endpoint))"
+  }
+
+  /// The endpoint's path after `/v1/me`, each segment encoded as it is sent.
   private static func encodedSegments(_ endpoint: Endpoint) -> String {
     // Each segment is one path segment: a `/`, `?`, or `%` in an id is encoded, never a separator.
     endpoint.path.map {
