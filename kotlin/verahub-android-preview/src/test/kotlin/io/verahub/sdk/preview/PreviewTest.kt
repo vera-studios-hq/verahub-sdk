@@ -28,8 +28,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
 /** The virtual time of the test, as the client sees it; each wait is recorded. */
-class TestClock(private val scope: TestScope) : SdkClock {
-  private val start = Instant.now()
+class TestClock(private val scope: TestScope, private val start: Instant = Instant.now()) :
+  SdkClock {
   val waits = mutableListOf<Double>()
 
   override fun now(): Instant = start.plusMillis(scope.testScheduler.currentTime)
@@ -162,16 +162,50 @@ class PreviewTest {
   }
 
   @Test
-  fun revealCanAnswerUnavailable() =
+  fun revealCanAnswerUnavailableAndStillGivesAHeldCode() =
     previewTest(VeraHubPreview.RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut)) {
       preview,
       _ ->
       val offer = preview.client.offers().loadNext().first()
       assertEquals(
         RevealResult.Unavailable(RevealUnavailableReason.SoldOut),
+        preview.client.reveal(offer.coupons[1]),
+      )
+      // As on a deployment, the user who holds a code of a sold-out coupon gets that code.
+      val held = preview.client.couponCodes().loadNext().first()
+      assertEquals(
+        RevealResult.Revealed(held, created = false),
         preview.client.reveal(offer.coupons[0]),
       )
     }
+
+  @Test
+  fun revealCanAnswerAReasonTheSdkDoesNotKnow() =
+    previewTest(VeraHubPreview.RevealBehaviour.Unavailable(RevealUnavailableReason.Other)) {
+      preview,
+      _ ->
+      val offer = preview.client.offers().loadNext().first()
+      assertEquals(
+        RevealResult.Unavailable(RevealUnavailableReason.Other),
+        preview.client.reveal(offer.coupons[1]),
+      )
+    }
+
+  @Test
+  fun theSampleCouponsAndCodesStayCurrentWhenThePreviewRunsLater() = runTest {
+    val clock = TestClock(this, Instant.parse("2028-01-15T10:00:00Z"))
+    val preview = preview(clock = clock)
+    val now = clock.now()
+    val offer = preview.client.offers().loadNext().first()
+    assertTrue(offer.coupons.mapNotNull { it.endsAt }.all { it > now })
+    val held = preview.client.couponCodes().loadNext().first()
+    assertTrue(held.expiresAt!! > now)
+    assertTrue(held.coupon.endsAt!! > now)
+    assertTrue(!held.isExpired)
+    val revealed = preview.client.reveal(offer.coupons[1]).couponCode!!
+    assertTrue(revealed.expiresAt!! > now)
+    preview.client.signOut()
+  }
 
   @Test
   fun revealCanBeRateLimited() =

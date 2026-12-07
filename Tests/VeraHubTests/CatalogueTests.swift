@@ -130,7 +130,7 @@ import Testing
     let client = makeClient(api)
 
     let couponCodes = try await client.couponCodes().loadNext()
-    let one = try await client.couponCode(id: "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14")
+    let one = try await client.couponCode(couponCodeId: "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14")
 
     let listed = try #require(couponCodes.first)
     #expect(listed == one)
@@ -152,11 +152,13 @@ import Testing
     api.on("GET", "/v1/me/coupon-codes/cc-1", .problem("coupon-code-not-found"))
     let client = makeClient(api)
     #expect(
-      await veraHubError { try await client.couponCode(id: "cc-1") }?.kind == .couponCodeNotFound)
+      await veraHubError { try await client.couponCode(couponCodeId: "cc-1") }?.kind
+        == .couponCodeNotFound)
     // An id no coupon code can have is not sent.
     for id in ["", ".", "..", String(repeating: "a", count: 65)] {
       #expect(
-        await veraHubError { try await client.couponCode(id: id) }?.kind == .couponCodeNotFound)
+        await veraHubError { try await client.couponCode(couponCodeId: id) }?.kind
+          == .couponCodeNotFound)
     }
     #expect(api.received.filter { $0.path.hasPrefix("/v1/me/coupon-codes") }.count == 1)
   }
@@ -176,7 +178,7 @@ import Testing
     _ = try await client.offers(category: "fashion").loadNext()
     _ = try await client.categories()
     _ = try await client.couponCodes().loadNext()
-    _ = try await client.couponCode(id: "cc-1")
+    _ = try await client.couponCode(couponCodeId: "cc-1")
     _ = try await client.offerDetail(offerId: "o-1")
     _ = try await client.reveal(couponId: "c-1")
     client.updateConsent(Consent(analytics: false, personalisation: false))

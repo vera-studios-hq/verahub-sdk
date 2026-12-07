@@ -49,7 +49,11 @@ public constructor(
      */
     public object Succeed : RevealBehaviour()
 
-    /** Every reveal answers as if the coupon were unavailable for this [reason]. */
+    /**
+     * Every reveal of a coupon the user holds no code of answers as if the coupon were unavailable
+     * for this [reason]; one they hold a code of answers that code, as on a deployment.
+     * [RevealUnavailableReason.Other] answers a refusal this SDK version does not know.
+     */
     public class Unavailable(public val reason: RevealUnavailableReason) : RevealBehaviour()
 
     /**

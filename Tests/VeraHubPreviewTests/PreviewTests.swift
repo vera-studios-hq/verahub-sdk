@@ -59,7 +59,7 @@ import VeraHubPreview
     #expect(try await client.offerDetail(for: offer).offer.coupons[1].nextRevealAt == nil)
     #expect(try await client.reveal(notHeld) == .revealed(couponCode, created: false))
     #expect(try await client.couponCodes().loadNext().first == couponCode)
-    #expect(try await client.couponCode(id: couponCode.id) == couponCode)
+    #expect(try await client.couponCode(couponCodeId: couponCode.id) == couponCode)
     #expect(try await client.offerDetail(for: offer).couponCodes.count == 2)
   }
 
@@ -87,7 +87,7 @@ import VeraHubPreview
       #expect(error.kind == .couponNotFound)
     }
     do {
-      _ = try await client.couponCode(id: "nope")
+      _ = try await client.couponCode(couponCodeId: "nope")
       Issue.record("Expected couponCodeNotFound")
     } catch let error as VeraHubError {
       #expect(error.kind == .couponCodeNotFound)
@@ -104,11 +104,41 @@ import VeraHubPreview
     }
   }
 
-  @Test func revealCanAnswerUnavailable() async throws {
+  @Test func revealCanAnswerUnavailableAndStillGivesAHeldCode() async throws {
     let client = VeraHubPreview(benefitKinds: [.coupon], reveal: .unavailable(.soldOut), latency: 0)
       .client
     let offer = try #require(try await client.offers().loadNext().first)
-    #expect(try await client.reveal(offer.coupons[0]) == .unavailable(.soldOut))
+    #expect(try await client.reveal(offer.coupons[1]) == .unavailable(.soldOut))
+    // As on a deployment, the user who holds a code of a sold-out coupon gets that code.
+    let held = try #require(try await client.couponCodes().loadNext().first)
+    #expect(try await client.reveal(offer.coupons[0]) == .revealed(held, created: false))
+  }
+
+  @Test func revealCanAnswerAReasonTheSdkDoesNotKnow() async throws {
+    let client = VeraHubPreview(benefitKinds: [.coupon], reveal: .unavailable(.other), latency: 0)
+      .client
+    let offer = try #require(try await client.offers().loadNext().first)
+    #expect(try await client.reveal(offer.coupons[1]) == .unavailable(.other))
+  }
+
+  @Test func theSampleCouponsAndCodesStayCurrentWhenThePreviewRunsLater() async throws {
+    // A preview that starts in 2028, after the sample's own dates.
+    let clock = RunawayClock(
+      offset: Date(timeIntervalSince1970: 1_831_629_600).timeIntervalSinceNow)
+    let client = VeraHubPreview(
+      benefitKinds: [.coupon], userId: "preview-user",
+      consent: Consent(analytics: false, personalisation: false), reveal: .succeed, latency: 0,
+      clock: clock
+    ).client
+    let now = clock.now()
+    let offer = try #require(try await client.offers().loadNext().first)
+    #expect(offer.coupons.compactMap(\.endsAt).allSatisfy { $0 > now })
+    let held = try #require(try await client.couponCodes().loadNext().first)
+    #expect(try #require(held.expiresAt) > now)
+    #expect(try #require(held.coupon.endsAt) > now)
+    #expect(!held.isExpired)
+    let revealed = try #require(try await client.reveal(offer.coupons[1]).couponCode)
+    #expect(try #require(revealed.expiresAt) > now)
   }
 
   @Test func revealCanBeRateLimited() async throws {
@@ -194,7 +224,9 @@ import VeraHubPreview
 /// A clock whose waits take no real time: each one moves its time on by the wait.
 private final class RunawayClock: SDKClock, @unchecked Sendable {
   private let lock = NSLock()
-  private var offset = 0.0
+  private var offset: Double
+
+  init(offset: Double = 0) { self.offset = offset }
   private var recorded: [Double] = []
 
   var waits: [Double] {

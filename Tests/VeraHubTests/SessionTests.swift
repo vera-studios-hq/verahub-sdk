@@ -355,6 +355,19 @@ func couponCodesPage(code: String) -> String {
     #expect(try await makeClient(api).reveal(couponId: "c-1") == .unavailable(.other))
   }
 
+  @Test func aRefusalCodeOnAnotherStatusThanConflictIsAnError() async throws {
+    let api = FakeAPI()
+    api.on(
+      "POST", "/v1/me/coupon-codes",
+      Answer(
+        status: 400,
+        body: Data(
+          #"{"type":"/problems/sold-out","code":"sold-out","title":"Bad Request","status":400}"#
+            .utf8)))
+    let error = await veraHubError { try await makeClient(api).reveal(couponId: "c-1") }
+    #expect(error?.kind == .unexpected)
+  }
+
   @Test func anUnknownCouponThrowsCouponNotFound() async throws {
     let api = FakeAPI()
     api.on("POST", "/v1/me/coupon-codes", .problem("coupon-not-found"))

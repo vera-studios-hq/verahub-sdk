@@ -41,13 +41,24 @@ internal class PreviewServer(
    */
   private val nextRevealAt = format.format(now.plusSeconds(30L * 24 * 3600))
 
+  /**
+   * When a sample coupon ends and a sample code expires: a year after the preview started, so the
+   * sample never shows an ended coupon or an expired code that says it is not expired.
+   */
+  private val later = format.format(now.plusSeconds(365L * 24 * 3600))
+
   /** The user's coupon codes, newest first, as the coupon-code list carries them. */
   private val couponCodes: MutableList<JsonObject> =
     fixture("responses/getOffer.200")["couponCodes"]!!
       .jsonArray
       .map { code ->
         val held = code.jsonObject
-        withPreviewCode(held.with("coupon" to shifted(held["coupon"]!!.jsonObject)))
+        withPreviewCode(
+          held.with(
+            "coupon" to shifted(held["coupon"]!!.jsonObject),
+            "expiresAt" to held["expiresAt"]?.let { JsonPrimitive(later) },
+          ),
+        )
       }
       .toMutableList()
   private val views = mutableListOf<VeraHubPreview.SentView>()
@@ -204,25 +215,28 @@ internal class PreviewServer(
         .map { it.jsonObject }
         .firstOrNull { it["id"]?.jsonPrimitive?.content == couponId }
         ?: return problem("coupon-not-found")
-    when (reveal) {
-      is VeraHubPreview.RevealBehaviour.Unavailable ->
-        return problem(
-          when (reveal.reason) {
-            RevealUnavailableReason.SoldOut -> "sold-out"
-            RevealUnavailableReason.QuotaReached -> "quota-reached"
-            else -> "not-available"
-          },
-        )
-      is VeraHubPreview.RevealBehaviour.RateLimited -> return problem("rate-limited")
-      VeraHubPreview.RevealBehaviour.Succeed -> {}
-    }
+    // The reveal limit counts before anything else, as on a deployment.
+    if (reveal is VeraHubPreview.RevealBehaviour.RateLimited) return problem("rate-limited")
     // As the API answers: a code the user holds blocks a new one, held for good or the latest while
-    // they wait for a new one (the sample's waiting period is taken as running).
+    // they wait for a new one (the sample's waiting period is taken as running), whatever has
+    // happened to the coupon since.
     couponCodes
       .firstOrNull { it["coupon"]!!.jsonObject["id"]?.jsonPrimitive?.content == couponId }
       ?.let {
         return 200 to it
       }
+    when (reveal) {
+      is VeraHubPreview.RevealBehaviour.Unavailable ->
+        return when (reveal.reason) {
+          RevealUnavailableReason.SoldOut -> problem("sold-out")
+          RevealUnavailableReason.QuotaReached -> problem("quota-reached")
+          RevealUnavailableReason.NotAvailable -> problem("not-available")
+          // A conflict this SDK version does not know, as a later API version could answer.
+          else -> 409 to unknownConflict
+        }
+      is VeraHubPreview.RevealBehaviour.RateLimited,
+      VeraHubPreview.RevealBehaviour.Succeed -> {}
+    }
     // The sample's coupon the user does not hold has no waiting period: its new code is theirs for
     // good.
     val code =
@@ -232,6 +246,7 @@ internal class PreviewServer(
             "id" to JsonPrimitive(UUID.randomUUID().toString()),
             "code" to JsonPrimitive(""),
             "revealedAt" to JsonPrimitive(format.format(Instant.now())),
+            "expiresAt" to JsonPrimitive(later),
             "expired" to JsonPrimitive(false),
             "clickOut" to coupon["clickOut"]!!,
             "coupon" to coupon.with("clickOut" to null, "nextRevealAt" to null),
@@ -256,8 +271,10 @@ internal class PreviewServer(
 
   /** [coupon] with its waiting period, if it has one, ending at [nextRevealAt]. */
   private fun shifted(coupon: JsonObject): JsonObject =
-    if (coupon["nextRevealAt"] != null) coupon.with("nextRevealAt" to JsonPrimitive(nextRevealAt))
-    else coupon
+    coupon.with(
+      "nextRevealAt" to coupon["nextRevealAt"]?.let { JsonPrimitive(nextRevealAt) },
+      "endsAt" to coupon["endsAt"]?.let { JsonPrimitive(later) },
+    )
 
   private companion object {
     val format: DateTimeFormatter =
@@ -270,6 +287,19 @@ internal class PreviewServer(
 
     fun fixture(name: String): JsonObject =
       Json.parseToJsonElement(fixtures.getValue(name)).jsonObject
+
+    /** A refusal of a reveal with a code no SDK version knows yet. */
+    val unknownConflict =
+      JsonObject(
+        mapOf(
+          "type" to JsonPrimitive("/problems/preview-conflict"),
+          "code" to JsonPrimitive("preview-conflict"),
+          "title" to JsonPrimitive("Conflict"),
+          "status" to JsonPrimitive(409),
+          "detail" to
+            JsonPrimitive("The preview answers a refusal this SDK version does not know."),
+        ),
+      )
 
     fun problem(code: String): Pair<Int, JsonObject> {
       val problem = fixture("problems/$code")

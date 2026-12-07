@@ -105,7 +105,10 @@ private constructor(
    *   callback threw. It runs on a background dispatcher of the client, not in the caller's
    *   context. An exception it throws is rethrown unchanged by the call that needed the token; a
    *   cancellation it throws itself, such as by its own `withTimeout`, fails the call with
-   *   [VeraHubException.Kind.UNEXPECTED] instead, so the call does not end as cancelled.
+   *   [VeraHubException.Kind.UNEXPECTED] instead, so the call does not end as cancelled. A value
+   *   that cannot be a token (empty, or with a character a header cannot carry, such as a trailing
+   *   newline) is never sent: the call fails with [VeraHubException.Kind.MISCONFIGURED], without
+   *   the value in the exception or the log, and the next call asks the callback again.
    */
   public constructor(
     context: Context,

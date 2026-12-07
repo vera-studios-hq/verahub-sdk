@@ -25,7 +25,9 @@ public final class VeraHubPreview: Sendable {
     /// of, such as the sample's coupon with a waiting period, answers that code with `created`
     /// `false`, as a deployment does.
     case succeed
-    /// Every reveal answers as if the coupon were unavailable for this reason.
+    /// Every reveal of a coupon the user holds no code of answers as if the coupon were
+    /// unavailable for this reason; one they hold a code of answers that code, as on a deployment.
+    /// ``VeraHub/RevealUnavailableReason/other`` answers a refusal this SDK version does not know.
     case unavailable(RevealUnavailableReason)
     /// Every reveal is refused as one over the user's reveal limit: it throws a
     /// ``VeraHub/VeraHubError`` of the kind ``VeraHub/VeraHubError/Kind/rateLimited`` whose

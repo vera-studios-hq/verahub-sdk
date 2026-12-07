@@ -180,7 +180,7 @@ it was revealed and when it expires, its `clickOut`, the `coupon` it came from, 
 
 Read a code to show it, and reveal only when the user asks for one. The offer's detail carries
 the user's codes from that offer, newest first; `couponCodes()` lists all of them, expired ones
-included, and `couponCode(id:)` reads one:
+included, and `couponCode(couponCodeId:)` reads one:
 
 ```swift
 let detail = try await client.offerDetail(for: offer)
@@ -195,7 +195,7 @@ case .unavailable(let reason):
 
 let couponCodes = client.couponCodes()                   // the user's codes, newest first
 let firstCodes = try await couponCodes.loadNext()        // [CouponCode]
-let one = try await client.couponCode(id: storedId)
+let one = try await client.couponCode(couponCodeId: storedId)
 ```
 
 A reveal of a coupon the user holds a code of returns that code, `created: false`: a code they
@@ -222,8 +222,8 @@ Calls throw `VeraHubError`; branch on its `kind`:
 | `userDeleted`        | Your backend deleted the user at VeraHub; call `signOut()`.           |
 | `userMismatch`       | The token callback returned a token of another user; nothing shown.   |
 | `offerNotFound`      | The offer is no longer listed; reload.                                |
-| `couponNotFound`     | No coupon has the id passed to `reveal(couponId:)`.                   |
-| `couponCodeNotFound` | The user holds no coupon code with the id passed to `couponCode(id:)`. |
+| `couponNotFound`     | No coupon has the id a reveal named; reload the offer.                |
+| `couponCodeNotFound` | The user holds no coupon code with this id.                           |
 | `listExpired`        | VeraHub can no longer continue the list; start a new one.             |
 | `sdkUnsupported`     | This SDK version is no longer served; update it.                      |
 | `misconfigured`      | An invalid `userId`, no benefit kinds, or an unusable token.          |
@@ -394,9 +394,9 @@ your token callback throws is rethrown unchanged; a cancellation it throws itsel
 own `withTimeout`, fails the call as `UNEXPECTED`. A callback that returns an empty value, or one
 with characters a token cannot have (a trailing newline), fails the call as `MISCONFIGURED`,
 without the value in the exception or the log. In both cases the client asks the callback again
-for the next call, and its background sends pause as after any callback failure. Pass `logLevel = VeraHubLogLevel.INFO` to see
-what the SDK does in Logcat under the tag `VeraHub`; as in Swift, keep it off in the app you
-release.
+for the next call, and its background sends pause as after any callback failure. Pass
+`logLevel = VeraHubLogLevel.INFO` to see what the SDK does in Logcat under the tag `VeraHub`; as
+in Swift, keep it off in the app you release.
 
 ## Versions
 

@@ -503,6 +503,23 @@ class RevealTest : ApiTest() {
   }
 
   @Test
+  fun aRefusalCodeOnAnotherStatusThanConflictIsAnError() = runClientTest {
+    val api = FakeApi()
+    api.on(
+      "POST",
+      "/v1/me/coupon-codes",
+      Answer(
+        400,
+        """{"type":"/problems/sold-out","code":"sold-out","title":"Bad Request","status":400}""",
+      ),
+    )
+    val client = makeClient(api)
+    val error = veraHubException { client.reveal("c-1") }
+    assertEquals(VeraHubException.Kind.UNEXPECTED, error.kind)
+    client.signOut()
+  }
+
+  @Test
   fun anUnknownCouponThrowsCouponNotFound() = runClientTest {
     val api = FakeApi()
     api.on("POST", "/v1/me/coupon-codes", Answer.problem("coupon-not-found"))

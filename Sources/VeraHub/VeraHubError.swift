@@ -31,10 +31,11 @@ public struct VeraHubError: Error, Sendable, CustomStringConvertible {
     public static let userMismatch = Kind(name: "userMismatch")
     /// The offer is no longer listed for the user. Reload the list.
     public static let offerNotFound = Kind(name: "offerNotFound")
-    /// No coupon has the id passed to ``VeraHubClient/reveal(couponId:)``. A coupon that exists
-    /// but cannot be revealed now is a ``RevealResult/unavailable(_:)`` instead.
+    /// No coupon has the id a reveal named. Reload the offer. A coupon that exists but cannot be
+    /// revealed now is a ``RevealResult/unavailable(_:)`` instead.
     public static let couponNotFound = Kind(name: "couponNotFound")
-    /// The user holds no coupon code with the id passed to ``VeraHubClient/couponCode(id:)``.
+    /// The user holds no coupon code with the id passed to
+    /// ``VeraHubClient/couponCode(couponCodeId:)``.
     public static let couponCodeNotFound = Kind(name: "couponCodeNotFound")
     /// VeraHub can no longer continue this list. Start a new one with
     /// ``VeraHubClient/offers(category:pageSize:)`` or ``VeraHubClient/couponCodes(pageSize:)``.

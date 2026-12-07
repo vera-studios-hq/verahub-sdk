@@ -18,12 +18,14 @@ shows. This version breaks code written for 0.1.0.
 - Breaking: `reveal(_:)` takes a `Coupon`, and `reveal(couponId:)` an id. It returns
   `.revealed(couponCode, created:)`, `created` being `false` when the user held the code already
   (also while they wait for a new one), or `.unavailable` with `soldOut`, `quotaReached`,
-  `notAvailable`, or `other`. A coupon id no coupon has throws the new kind `couponNotFound`
+  `notAvailable`, or `other`. The results `alreadyHeld` and `cooldown` and the reason
+  `limitReached` are gone. A coupon id no coupon has throws the new kind `couponNotFound`
   instead of `offerNotFound`.
 - Breaking: `couponCodes(pageSize:)` lists the user's coupon codes, newest first, and
-  `couponCode(id:)` reads one (`couponCodeNotFound` for one the user does not hold); `holdings()`
+  `couponCode(couponCodeId:)` reads one (`couponCodeNotFound` for one the user does not hold); `holdings()`
   is gone. Read a code to show it, and reveal only when the user asks for one: a reveal after the
   waiting period gives a new code.
+- Breaking: `VeraHubPreview` takes the benefit kinds too: `VeraHubPreview(benefitKinds: [.coupon])`.
 - The detail of an offer from a list can be opened by its id and the list's `feedId`
   (`offerDetail(offerId:feedId:)`), for a detail screen that gets only plain values, so the open
   is traced to the list.

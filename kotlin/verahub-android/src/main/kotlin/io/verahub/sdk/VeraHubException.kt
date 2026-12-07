@@ -8,8 +8,8 @@ import kotlin.time.Duration
  *
  * A reveal that does not give the user a coupon code is not an exception: it is a [RevealResult].
  * An exception thrown by your token callback is rethrown unchanged by the call that needed the
- * token; the client calls the callback again for a later call, and, after growing pauses, for its
- * own background sends.
+ * token, except a cancellation of its own, which is [Kind.UNEXPECTED]; the client calls the
+ * callback again for a later call, and, after growing pauses, for its own background sends.
  */
 public class VeraHubException
 internal constructor(

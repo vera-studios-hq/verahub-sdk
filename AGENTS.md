@@ -71,8 +71,9 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   Views queued before analytics consent
   was withdrawn never leave, also when it is given again, and views of a feed load more than 23
   hours old are not counted or sent (the API takes them for 24 hours).
-- Ids from outside (an offer id from a deep link) are one encoded path segment; an id no offer can
-  have is `offerNotFound` without a request. A `feedId` the app passes with an offer id is left
+- Ids from outside (an offer id from a deep link) are one encoded path segment; an id no offer,
+  coupon, or coupon code can have is `offerNotFound`, `couponNotFound`, or `couponCodeNotFound`
+  without a request. A `feedId` the app passes with an offer id is left
   out when it is empty or longer than 64 code points, as VeraHub counts them, instead of failing
   the call. One list item the SDK cannot read is skipped and logged, not a failed page.
 - Background sends (consent, events) recheck before every attempt, and abandon it when the client

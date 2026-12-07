@@ -130,12 +130,14 @@ internal object Wire {
 
   /** The reason a reveal's problem stands for, or `null` for a problem that is an error. */
   fun unavailableReason(problem: Problem): RevealUnavailableReason? =
-    when (problem.code) {
-      "sold-out" -> RevealUnavailableReason.SoldOut
-      "quota-reached" -> RevealUnavailableReason.QuotaReached
-      "not-available" -> RevealUnavailableReason.NotAvailable
-      else -> if (problem.status == 409) RevealUnavailableReason.Other else null
-    }
+    if (problem.status != 409) null
+    else
+      when (problem.code) {
+        "sold-out" -> RevealUnavailableReason.SoldOut
+        "quota-reached" -> RevealUnavailableReason.QuotaReached
+        "not-available" -> RevealUnavailableReason.NotAvailable
+        else -> RevealUnavailableReason.Other
+      }
 
   fun revealCoupon(couponId: String, feedId: String?): String = buildJsonObject {
     put("couponId", couponId)

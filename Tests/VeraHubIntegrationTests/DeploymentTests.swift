@@ -242,7 +242,7 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
             continue
           }
           #expect(second.id == couponCode.id)
-          #expect(try await client.couponCode(id: couponCode.id).id == couponCode.id)
+          #expect(try await client.couponCode(couponCodeId: couponCode.id).id == couponCode.id)
         }
         #expect(!held.isEmpty, "The test offer has no coupon")
         let detail = try await client.offerDetail(for: offer)

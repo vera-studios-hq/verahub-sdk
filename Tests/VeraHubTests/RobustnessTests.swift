@@ -19,7 +19,7 @@ import Testing
     let client = makeClient(api)
     _ = try? await client.offerDetail(offerId: "../coupon-codes?x")
     _ = try? await client.offerDetail(offerId: "a/b%2F")
-    _ = try? await client.couponCode(id: "b/../c")
+    _ = try? await client.couponCode(couponCodeId: "b/../c")
     let paths = api.received.map(\.rawPath).filter { $0 != "/v1/me/consent" }
     #expect(
       paths == [

@@ -23,12 +23,22 @@ final class PreviewServer: Transport, @unchecked Sendable {
     // A waiting period ends a month after the preview started, so it is always ahead, as a
     // deployment shows it only while the user waits.
     let nextRevealAt = now.addingTimeInterval(30 * 24 * 3600).formatted(Self.format)
+    // A sample coupon ends and a sample code expires a year after the preview started, so the
+    // sample never shows an ended coupon or an expired code that says it is not expired.
+    let later = now.addingTimeInterval(365 * 24 * 3600).formatted(Self.format)
+    self.later = later
     couponCodes = (Self.fixture("responses/listCouponCodes.200")["items"] as! [Object]).map {
       var couponCode = Self.withPreviewCode($0)
-      couponCode["coupon"] = Self.waiting(couponCode["coupon"] as! Object, until: nextRevealAt)
+      var coupon = Self.ending(couponCode["coupon"] as! Object, at: later)
+      if coupon["nextRevealAt"] != nil { coupon["nextRevealAt"] = nextRevealAt }
+      couponCode["coupon"] = coupon
+      if couponCode["expiresAt"] != nil { couponCode["expiresAt"] = later }
       return couponCode
     }
   }
+
+  /// When the sample's coupons end and its codes expire.
+  private let later: String
 
   var sentViews: [VeraHubPreview.SentView] { lock.locked { views } }
 
@@ -154,33 +164,32 @@ final class PreviewServer: Transport, @unchecked Sendable {
     guard
       let coupon = (offer["coupons"] as! [Object]).first(where: { $0["id"] as? String == couponId })
     else { return Self.problem("coupon-not-found") }
-    switch reveal {
-    case .unavailable(let reason):
-      let code: String
-      switch reason {
-      case .soldOut: code = "sold-out"
-      case .quotaReached: code = "quota-reached"
-      case .notAvailable, .other: code = "not-available"
-      }
-      return Self.problem(code)
-    case .rateLimited:
-      return Self.problem("rate-limited")
-    case .succeed:
-      break
-    }
-    // As the API answers: the code the user holds of the coupon, which in the preview always
-    // blocks a new one, the sample's waiting period being ahead.
+    // The reveal limit counts before anything else, as on a deployment.
+    if case .rateLimited = reveal { return Self.problem("rate-limited") }
+    // As the API answers: the code the user holds of the coupon, whatever has happened to the
+    // coupon since; in the preview it always blocks a new one, the sample's waiting period being
+    // ahead.
     if let held = couponCodes.first(where: {
       ($0["coupon"] as! Object)["id"] as? String == couponId
     }) {
       return (200, held)
     }
+    if case .unavailable(let reason) = reveal {
+      switch reason {
+      case .soldOut: return Self.problem("sold-out")
+      case .quotaReached: return Self.problem("quota-reached")
+      case .notAvailable: return Self.problem("not-available")
+      // A refusal this SDK version does not know, as a later API version could answer.
+      case .other: return (409, Self.unknownConflict)
+      }
+    }
     var couponCode = Self.withPreviewCode(Self.fixture("responses/revealCoupon.201"))
     couponCode["id"] = UUID().uuidString.lowercased()
     couponCode["revealedAt"] = Self.now()
+    couponCode["expiresAt"] = later
     couponCode["clickOut"] = coupon["clickOut"]
     // A new code of the preview is the user's for good: no waiting period.
-    var source = coupon
+    var source = Self.ending(coupon, at: later)
     source.removeValue(forKey: "clickOut")
     source.removeValue(forKey: "nextRevealAt")
     couponCode["coupon"] = source
@@ -195,7 +204,7 @@ final class PreviewServer: Transport, @unchecked Sendable {
     var offer = offer
     let held = Set(couponCodes.compactMap { ($0["coupon"] as! Object)["id"] as? String })
     offer["coupons"] = (offer["coupons"] as! [Object]).map { coupon in
-      var coupon = coupon
+      var coupon = Self.ending(coupon, at: later)
       coupon.removeValue(forKey: "nextRevealAt")
       guard let id = coupon["id"] as? String, held.contains(id) else { return coupon }
       let heldCoupon = couponCodes.first { ($0["coupon"] as! Object)["id"] as? String == id }
@@ -205,11 +214,19 @@ final class PreviewServer: Transport, @unchecked Sendable {
     return offer
   }
 
-  /// `coupon` with its waiting period, if it has one, ending at `date`.
-  private static func waiting(_ coupon: Object, until date: String) -> Object {
+  /// `coupon` with its end, if it has one, at `date`.
+  private static func ending(_ coupon: Object, at date: String) -> Object {
     var coupon = coupon
-    if coupon["nextRevealAt"] != nil { coupon["nextRevealAt"] = date }
+    if coupon["endsAt"] != nil { coupon["endsAt"] = date }
     return coupon
+  }
+
+  /// A refusal of a reveal with a code no SDK version knows yet.
+  private static var unknownConflict: Object {
+    [
+      "type": "/problems/preview-conflict", "code": "preview-conflict", "title": "Conflict",
+      "status": 409, "detail": "The preview answers a refusal this SDK version does not know.",
+    ]
   }
 
   /// `couponCode` with its code replaced by a visibly fake one.
