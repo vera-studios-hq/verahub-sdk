@@ -23,8 +23,8 @@ val repositoryRoot: File = File(System.getProperty("verahub.root") ?: "../..")
  * a query parameter or body field its operation does not define, a missing required one (a required
  * header included), and a value outside the schema, in headers too.
  *
- * It checks the schema keywords the spec's requests use. Not checked: `oneOf`, `const`, type
- * arrays, and headers (no request schema has them).
+ * It checks the schema keywords the spec's requests use, and the headers the operation names as
+ * parameters. Not checked: `oneOf`, `const`, and type arrays.
  */
 class Spec(private val document: JsonObject) {
   companion object {
