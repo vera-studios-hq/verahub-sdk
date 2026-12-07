@@ -10,7 +10,8 @@ shows. This version breaks code written for 0.1.0.
 
 - Breaking: the client takes `benefitKinds`, the kinds your screens show (`[.coupon]`), with no
   default. Every request sends them, and offers, their counts, and their details are computed
-  from them, so a kind a later version adds reaches your app only once you state it.
+  from them, so a kind a later version adds reaches your app only once you state it. A kind can
+  no longer be made from a string: state the kinds the SDK names, such as `.coupon`.
 - Breaking: an offer carries its `coupons`, and its detail the user's `couponCodes` from it. A
   `CouponCode` is what one reveal gave the user: the code, its expiry, its click-out, the coupon
   it came from, and the offer. `Benefit`, `BenefitForUser`, `Holding`, `HoldingEntry`, and the
