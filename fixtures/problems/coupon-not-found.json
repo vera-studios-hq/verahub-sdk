@@ -1,0 +1,7 @@
+{
+  "type": "/problems/coupon-not-found",
+  "code": "coupon-not-found",
+  "title": "Unprocessable Entity",
+  "status": 422,
+  "detail": "No coupon has this id."
+}

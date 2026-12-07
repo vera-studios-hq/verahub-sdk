@@ -14,15 +14,21 @@ import Testing
     #expect(offer.id == "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")
     #expect(offer.brand.name == "Alpenwerk")
     #expect(
-      offer.brand.logo.url.absoluteString == "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp")
+      offer.brand.logo.url.absoluteString
+        == "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp")
     #expect(offer.brand.logoWide?.width == 768)
     #expect(offer.subline == "Für die ganze Familie")
     #expect(offer.images.tall.height == 1440)
     #expect(offer.categories.map(\.key) == ["sports-outdoors", "fashion"])
-    #expect(offer.benefits.map(\.valueText) == ["25 %", "10 %"])
-    #expect(offer.benefits[0].kind == .coupon)
-    #expect(offer.benefits[0].endsAt == date("2027-03-31T21:59:59.000Z"))
-    #expect(offer.benefits[1].conditions == nil)
+    #expect(offer.coupons.map(\.valueText) == ["25 %", "10 %"])
+    #expect(offer.coupons[0].id == "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05")
+    #expect(offer.coupons[0].endsAt == date("2027-03-31T21:59:59.000Z"))
+    #expect(offer.coupons[0].nextRevealAt == date("2026-12-23T09:30:00.000Z"))
+    #expect(
+      offer.coupons[0].clickOut.url.absoluteString
+        == "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV")
+    #expect(offer.coupons[1].conditions == nil)
+    #expect(offer.coupons[1].nextRevealAt == nil)
     #expect(offer.feedId == "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc")
   }
 
@@ -42,14 +48,11 @@ import Testing
     #expect(
       api.received("GET", "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")[0]
         .query["feedId"] == ["AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"])
-    let first = try #require(detail.user(of: detail.offer.benefits[0]))
-    #expect(first.nextRevealAt == date("2026-12-23T09:30:00.000Z"))
-    #expect(
-      first.clickOut?.url.absoluteString
-        == "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV")
-    #expect(detail.user(of: detail.offer.benefits[1])?.nextRevealAt == nil)
-    let held = try #require(detail.holdings.first)
-    #expect(held.holding.coupon?.code == "ALPEN-7K4Q-92XD")
+    #expect(detail.offer.coupons.map(\.id) == offer.coupons.map(\.id))
+    #expect(detail.offer.coupons[0].nextRevealAt == date("2026-12-23T09:30:00.000Z"))
+    let held = try #require(detail.couponCodes.first)
+    #expect(held.code == "ALPEN-7K4Q-92XD")
+    #expect(held.coupon.id == detail.offer.coupons[0].id)
     #expect(held.offer.isListed)
   }
 
@@ -118,49 +121,94 @@ import Testing
         == (json(fixture("responses/listCategories.200")) as! [String: [Any]])["items"]!.count)
   }
 
-  @Test func holdingsReadTheHoldingsFixture() async throws {
+  @Test func couponCodesReadTheCouponCodeFixtures() async throws {
     let api = FakeAPI()
-    api.on("GET", "/v1/me/holdings", .ok(json: lastPage("responses/listHoldings.200")))
-    let entries = try await makeClient(api).holdings().loadNext()
-    let entry = try #require(entries.first)
-    #expect(entry.holding.coupon?.code == "ALPEN-7K4Q-92XD")
-    #expect(entry.holding.heldAt == date("2026-11-23T09:30:00.000Z"))
-    #expect(entry.holding.isExpired == false)
-    #expect(entry.benefit.title == "25 % auf Wanderschuhe")
-    #expect(entry.offer.brand.name == "Alpenwerk")
+    api.on("GET", "/v1/me/coupon-codes", .ok(json: lastPage("responses/listCouponCodes.200")))
+    api.on(
+      "GET", "/v1/me/coupon-codes/019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+      .ok("responses/getCouponCode.200"))
+    let client = makeClient(api)
+
+    let couponCodes = try await client.couponCodes().loadNext()
+    let one = try await client.couponCode(id: "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14")
+
+    let listed = try #require(couponCodes.first)
+    #expect(listed == one)
+    #expect(one.code == "ALPEN-7K4Q-92XD")
+    #expect(one.revealedAt == date("2026-11-23T09:30:00.000Z"))
+    #expect(one.expiresAt == date("2027-03-31T21:59:59.000Z"))
+    #expect(one.isExpired == false)
+    #expect(
+      one.clickOut.url.absoluteString == "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV")
+    #expect(one.coupon.title == "25 % auf Wanderschuhe")
+    #expect(one.coupon.nextRevealAt == date("2026-12-23T09:30:00.000Z"))
+    #expect(one.offer.id == "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")
+    #expect(one.offer.isListed)
+    #expect(one.offer.brand.name == "Alpenwerk")
+  }
+
+  @Test func aCouponCodeTheUserDoesNotHoldIsCouponCodeNotFound() async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/coupon-codes/cc-1", .problem("coupon-code-not-found"))
+    let client = makeClient(api)
+    #expect(
+      await veraHubError { try await client.couponCode(id: "cc-1") }?.kind == .couponCodeNotFound)
+    // An id no coupon code can have is not sent.
+    for id in ["", ".", "..", String(repeating: "a", count: 65)] {
+      #expect(
+        await veraHubError { try await client.couponCode(id: id) }?.kind == .couponCodeNotFound)
+    }
+    #expect(api.received.filter { $0.path.hasPrefix("/v1/me/coupon-codes") }.count == 1)
   }
 
   @Test func everyRequestNamesTheUserTheSdkAndTheBenefitKinds() async throws {
     let api = FakeAPI()
     api.on("GET", "/v1/me/offers", .ok(json: lastPage("responses/listOffers.200")))
     api.on("GET", "/v1/me/categories", .ok("responses/listCategories.200"))
-    api.on("GET", "/v1/me/holdings", .ok(json: lastPage("responses/listHoldings.200")))
+    api.on("GET", "/v1/me/coupon-codes", .ok(json: lastPage("responses/listCouponCodes.200")))
+    api.on("GET", "/v1/me/coupon-codes/cc-1", .ok("responses/getCouponCode.200"))
     api.on("GET", "/v1/me/offers/o-1", .ok("responses/getOffer.200"))
-    api.on("POST", "/v1/me/benefits/b-1/reveal", .ok("responses/revealBenefit.200"))
+    api.on(
+      "POST", "/v1/me/coupon-codes",
+      Answer(status: 201, body: fixture("responses/revealCoupon.201")))
     let client = makeClient(api, userId: "u-48151623", token: TokenCallback("t-a"))
 
     _ = try await client.offers(category: "fashion").loadNext()
     _ = try await client.categories()
-    _ = try await client.holdings().loadNext()
+    _ = try await client.couponCodes().loadNext()
+    _ = try await client.couponCode(id: "cc-1")
     _ = try await client.offerDetail(offerId: "o-1")
-    _ = try await client.reveal(benefitId: "b-1")
+    _ = try await client.reveal(couponId: "c-1")
+    client.updateConsent(Consent(analytics: false, personalisation: false))
+    await eventually("the consent change") { api.received("PUT", "/v1/me/consent").count == 2 }
 
-    let calls = api.received.filter { $0.path != "/v1/me/consent" }
-    #expect(calls.count == 5)
+    let calls = api.received
+    #expect(calls.count == 8)
     for call in calls {
       #expect(call.headers["Authorization"] == "Bearer t-a")
       #expect(call.headers["VeraHub-Expected-User"] == "u-48151623")
+      #expect(call.headers["VeraHub-Benefit-Kinds"] == "coupon")
+      #expect(call.query["benefitKinds"] == nil)
       let names = headerNames(try #require(call.headers["VeraHub-Client"]))
       #expect(Set(names).isSubset(of: ["sdk", "os", "app", "build", "device", "locale", "tz"]))
       #expect(
         call.headers["VeraHub-Client"]?.hasPrefix(
           "sdk=\"swift/\(VeraHubClient.sdkVersion)\", os=\"") == true)
     }
-    for call in calls where call.method == "GET" {
-      #expect(call.query["benefitKinds"] == ["coupon"])
-    }
     #expect(api.received("GET", "/v1/me/offers")[0].query["category"] == ["fashion"])
-    #expect(api.received("POST", "/v1/me/benefits/b-1/reveal")[0].query.isEmpty)
+    #expect(api.received("POST", "/v1/me/coupon-codes")[0].query.isEmpty)
+  }
+
+  @Test func aClientWithoutBenefitKindsSendsNothing() async throws {
+    let api = FakeAPI()
+    let client = makeClient(api, benefitKinds: [])
+
+    let error = await veraHubError { try await client.categories() }
+
+    #expect(error?.kind == .misconfigured)
+    #expect(await veraHubError { try await client.reveal(couponId: "c-1") }?.kind == .misconfigured)
+    await settle()
+    #expect(api.received.isEmpty)
   }
 
   /// The member names of an RFC 9651 dictionary of strings; commas inside a quoted value
@@ -227,8 +275,8 @@ import Testing
         ? .ok(json: page(offerIds: ["o-1", "o-2"], feedId: "feed-a", next: "c-2"))
         : .ok(json: page(offerIds: ["o-3"], feedId: "feed-a", next: nil))
     }
-    api.on("GET", "/v1/me/holdings") { request in
-      var list = json(fixture("responses/listHoldings.200")) as! [String: Any]
+    api.on("GET", "/v1/me/coupon-codes") { request in
+      var list = json(fixture("responses/listCouponCodes.200")) as! [String: Any]
       if request.query["cursor"] == nil { list["nextCursor"] = "h-2" }
       return Answer(status: 200, body: try JSONSerialization.data(withJSONObject: list))
     }
@@ -237,22 +285,23 @@ import Testing
     let offers = client.offers(category: "fashion", pageSize: 2)
     try await offers.loadNext()
     try await offers.loadNext()
-    let holdings = client.holdings(pageSize: 3)
-    try await holdings.loadNext()
-    try await holdings.loadNext()
+    let couponCodes = client.couponCodes(pageSize: 3)
+    try await couponCodes.loadNext()
+    try await couponCodes.loadNext()
 
     #expect(api.received("GET", "/v1/me/offers").map { $0.query["limit"] } == [["2"], ["2"]])
-    #expect(api.received("GET", "/v1/me/holdings").map { $0.query["limit"] } == [["3"], ["3"]])
+    #expect(
+      api.received("GET", "/v1/me/coupon-codes").map { $0.query["limit"] } == [["3"], ["3"]])
   }
 
   @Test func withoutAPageSizeNoLimitIsSent() async throws {
     let api = FakeAPI()
     api.on("GET", "/v1/me/offers", .ok("responses/listOffers.200"))
-    api.on("GET", "/v1/me/holdings", .ok("responses/listHoldings.200"))
+    api.on("GET", "/v1/me/coupon-codes", .ok("responses/listCouponCodes.200"))
     let client = makeClient(api)
 
     try await client.offers().loadNext()
-    try await client.holdings().loadNext()
+    try await client.couponCodes().loadNext()
 
     #expect(api.received.filter { $0.method == "GET" }.allSatisfy { $0.query["limit"] == nil })
   }
@@ -261,11 +310,11 @@ import Testing
   func aPageSizeOutsideTheAPIsRangeIsKeptInIt(pageSize: Int, limit: String) async throws {
     let api = FakeAPI()
     api.on("GET", "/v1/me/offers", .ok("responses/listOffers.200"))
-    api.on("GET", "/v1/me/holdings", .ok("responses/listHoldings.200"))
+    api.on("GET", "/v1/me/coupon-codes", .ok("responses/listCouponCodes.200"))
     let client = makeClient(api)
 
     try await client.offers(pageSize: pageSize).loadNext()
-    try await client.holdings(pageSize: pageSize).loadNext()
+    try await client.couponCodes(pageSize: pageSize).loadNext()
 
     let limits = api.received.filter { $0.method == "GET" }.map { $0.query["limit"] }
     #expect(limits == [[limit], [limit]])
@@ -292,16 +341,16 @@ import Testing
   @Test func aFailedPageIsLoadedAgainByTheNextCall() async throws {
     let api = FakeAPI()
     let failures = Locked(1)
-    api.on("GET", "/v1/me/holdings") { _ in
+    api.on("GET", "/v1/me/coupon-codes") { _ in
       failures.withLock { failures in
         defer { failures -= 1 }
         return failures > 0
-          ? .problem("request-invalid") : .ok(json: lastPage("responses/listHoldings.200"))
+          ? .problem("request-invalid") : .ok(json: lastPage("responses/listCouponCodes.200"))
       }
     }
-    let holdings = makeClient(api).holdings()
-    await #expect(throws: VeraHubError.self) { try await holdings.loadNext() }
-    #expect(try await holdings.loadNext().count == 1)
+    let couponCodes = makeClient(api).couponCodes()
+    await #expect(throws: VeraHubError.self) { try await couponCodes.loadNext() }
+    #expect(try await couponCodes.loadNext().count == 1)
   }
 }
 

@@ -140,7 +140,8 @@ class FakeApi : Transport {
     val body = request.body?.toString(Charsets.UTF_8)
     val received = Received(request.method, uri.path, uri.rawPath, query, request.headers, body)
     // The API refuses what its spec does not define, so a test that sends it fails.
-    val found = Spec.publisher.violations(received.method, received.rawPath, query, body)
+    val found =
+      Spec.publisher.violations(received.method, received.rawPath, query, body, request.headers)
     val handler =
       synchronized(lock) {
         violations += found
@@ -248,6 +249,7 @@ fun runClientTest(body: suspend TestScope.() -> Unit) = runTest {
 internal fun TestScope.makeClient(
   api: FakeApi,
   userId: String = "u-1",
+  benefitKinds: Set<BenefitKind> = setOf(BenefitKind.COUPON),
   consent: Consent = Consent(analytics = true, personalisation = true),
   token: TokenCallback = TokenCallback("t-1"),
   log: LogSink = LogLines(),
@@ -258,6 +260,7 @@ internal fun TestScope.makeClient(
   VeraHubClient(
       VeraHubEnvironment.custom("https://publisher-api.invalid"),
       userId,
+      benefitKinds,
       consent,
       tokenCallback ?: token.callback,
       api,

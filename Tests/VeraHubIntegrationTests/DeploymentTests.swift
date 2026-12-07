@@ -53,7 +53,9 @@ enum Deployment {
   )
     -> VeraHubClient
   {
-    VeraHubClient(environment: environment, userId: userId, consent: consent) { userId in
+    VeraHubClient(
+      environment: environment, userId: userId, benefitKinds: [.coupon], consent: consent
+    ) { userId in
       try await token(for: userId)
     }
   }
@@ -116,7 +118,8 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
   @Test func consentAndOfferViewsAreAccepted() async throws {
     // The wire layer as the client uses it, to see the answers it otherwise keeps to itself.
     let session = Session(
-      environment: Deployment.environment, userId: userA, token: Deployment.token(for:),
+      environment: Deployment.environment, userId: userA, benefitKinds: [.coupon],
+      token: Deployment.token(for:),
       transport: URLSessionTransport(), clock: SystemClock(), context: .current(),
       log: Log(level: .off))
     _ = try await session.data(
@@ -139,21 +142,22 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
   @Test func aTokenOfAnotherUserIsRefused() async throws {
     let tokenOfA = try await Deployment.token(for: userA)
     let client = VeraHubClient(
-      environment: Deployment.environment, userId: userB,
+      environment: Deployment.environment, userId: userB, benefitKinds: [.coupon],
       consent: Consent(analytics: false, personalisation: false)
     ) { _ in tokenOfA }
     // Consent: the route every deployment has built.
     let session = Session(
-      environment: Deployment.environment, userId: userB, token: { _ in tokenOfA },
+      environment: Deployment.environment, userId: userB, benefitKinds: [.coupon],
+      token: { _ in tokenOfA },
       transport: URLSessionTransport(), clock: SystemClock(), context: .current(),
       log: Log(level: .off))
     let error = await veraHubError {
       _ = try await session.data(.get("consent"))
     }
     #expect(error?.kind == .userMismatch)
-    try await whereBuilt("GET", "/v1/me/holdings") {
+    try await whereBuilt("GET", "/v1/me/coupon-codes") {
       let error = await veraHubError {
-        try await client.holdings().loadNext()
+        try await client.couponCodes().loadNext()
       }
       if let error, error.status == 501 { throw error }
       #expect(error?.kind == .userMismatch)
@@ -162,7 +166,8 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
 
   @Test func aTokenOfNoDeploymentIsMisconfigured() async throws {
     let session = Session(
-      environment: Deployment.environment, userId: userA, token: { _ in "not-a-token" },
+      environment: Deployment.environment, userId: userA, benefitKinds: [.coupon],
+      token: { _ in "not-a-token" },
       transport: URLSessionTransport(), clock: SystemClock(), context: .current(),
       log: Log(level: .off))
     let error = await veraHubError {
@@ -173,7 +178,7 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
   }
 
   /// The seeded test catalogue, as an app walks it: categories, every page of offers, an offer's
-  /// detail from the list and by id, a reveal of each of its coupons, and the holdings. The user is
+  /// detail from the list and by id, a reveal of each of its coupons, and the coupon codes. The user is
   /// new and has no country, so every coupon gives a new code, and the app's default country
   /// decides the offers. Their deletion ends the walk, also when it fails.
   @Test func theCatalogueCanBeBrowsedAndACouponRevealed() async throws {
@@ -209,7 +214,7 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
       #expect(!all.isEmpty)
       #expect(Set(all.map(\.id)).count == all.count)
       #expect(Set(all.compactMap(\.feedId)).count == 1)
-      let offer = try #require(all.first { !$0.benefits.isEmpty })
+      let offer = try #require(all.first { !$0.coupons.isEmpty })
       try await whereBuilt("GET", "/v1/me/offers/{offerId}") {
         let detail = try await client.offerDetail(for: offer)
         #expect(detail.offer.id == offer.id)
@@ -219,33 +224,35 @@ func whereBuilt(_ method: String, _ path: String, _ body: () async throws -> Voi
         #expect(byIds.offer.feedId == offer.feedId)
       }
       var held: Set<String> = []
-      try await whereBuilt("POST", "/v1/me/benefits/{benefitId}/reveal") {
-        for benefit in offer.benefits {
-          let result = try await client.reveal(benefit)
-          guard case .revealed(let holding, _) = result else {
-            Issue.record("The first reveal of \(benefit.id) for a new user answered \(result)")
+      try await whereBuilt("POST", "/v1/me/coupon-codes") {
+        for coupon in offer.coupons {
+          let result = try await client.reveal(coupon)
+          guard case .revealed(let couponCode, created: true) = result else {
+            Issue.record("The first reveal of \(coupon.id) for a new user answered \(result)")
             continue
           }
-          #expect(holding.benefitId == benefit.id)
-          #expect(holding.coupon?.code.isEmpty == false)
-          #expect(holding.clickOut != nil)
-          held.insert(holding.id)
-          // A second reveal gives no new holding: the same one, or a cooldown.
-          let again = try await client.reveal(benefit)
-          switch again {
-          case .alreadyHeld(let second, _), .cooldown(let second, _):
-            #expect(second.id == holding.id)
-          default: Issue.record("A second reveal of \(benefit.id) answered \(again)")
+          #expect(couponCode.coupon.id == coupon.id)
+          #expect(couponCode.offer.id == offer.id)
+          #expect(!couponCode.code.isEmpty)
+          held.insert(couponCode.id)
+          // A second reveal gives no new code: the same one.
+          let again = try await client.reveal(coupon)
+          guard case .revealed(let second, created: false) = again else {
+            Issue.record("A second reveal of \(coupon.id) answered \(again)")
+            continue
           }
+          #expect(second.id == couponCode.id)
+          #expect(try await client.couponCode(id: couponCode.id).id == couponCode.id)
         }
         #expect(!held.isEmpty, "The test offer has no coupon")
+        let detail = try await client.offerDetail(for: offer)
+        #expect(Set(detail.couponCodes.map(\.id)) == held)
       }
-      try await whereBuilt("GET", "/v1/me/holdings") {
-        let holdings = client.holdings()
-        var entries: [HoldingEntry] = []
-        while await !holdings.isComplete { entries += try await holdings.loadNext() }
-        #expect(Set(entries.map(\.id)) == held)
-        #expect(entries.allSatisfy { $0.holding.coupon != nil })
+      try await whereBuilt("GET", "/v1/me/coupon-codes") {
+        let couponCodes = client.couponCodes()
+        var all: [CouponCode] = []
+        while await !couponCodes.isComplete { all += try await couponCodes.loadNext() }
+        #expect(Set(all.map(\.id)) == held)
       }
     }
   }

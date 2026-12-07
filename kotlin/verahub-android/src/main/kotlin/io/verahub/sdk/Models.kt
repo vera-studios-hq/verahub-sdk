@@ -11,8 +11,12 @@ public data class Consent(
   public val personalisation: Boolean,
 )
 
-/** A kind of benefit. This SDK version shows coupons only, and asks the API for nothing else. */
-public class BenefitKind(public val rawValue: String) {
+/**
+ * A kind of benefit. State the kinds your screens show when you create the client: VeraHub sends
+ * nothing of a kind you did not state, so a kind a later SDK version knows never reaches an app
+ * built before it.
+ */
+public class BenefitKind internal constructor(public val rawValue: String) {
   override fun equals(other: Any?): Boolean = other is BenefitKind && other.rawValue == rawValue
 
   override fun hashCode(): Int = rawValue.hashCode()
@@ -20,11 +24,8 @@ public class BenefitKind(public val rawValue: String) {
   override fun toString(): String = rawValue
 
   public companion object {
-    /** A code to enter at the brand's checkout. */
+    /** Coupons: a code to enter at the brand's checkout, in [Offer.coupons]. */
     @JvmField public val COUPON: BenefitKind = BenefitKind("coupon")
-
-    /** The kinds this SDK version can show, sent with every request that returns benefits. */
-    internal val supported: List<BenefitKind> = listOf(COUPON)
   }
 }
 
@@ -84,24 +85,34 @@ internal constructor(
   public val offerCount: Int,
 )
 
-/** What a user can get from an offer. */
-public data class Benefit
+/**
+ * A coupon of an offer: a code to enter at the brand's checkout, which the user gets with
+ * [VeraHubClient.reveal].
+ */
+public data class Coupon
 internal constructor(
   public val id: String,
-  /** The benefit's kind; [BenefitKind.COUPON] in this SDK version. */
-  public val kind: BenefitKind,
-  /** The short value, up to 16 characters, such as "25 %". */
-  public val valueText: String,
   /** Up to 60 characters. */
   public val title: String,
+  /** The short value, up to 16 characters, such as "25 %". */
+  public val valueText: String,
   /** What applies to it, up to 500 characters. Make it reachable before the user reveals it. */
   public val conditions: String?,
   /** When it can no longer be revealed; `null` while no end is set. */
   public val endsAt: Instant?,
+  /**
+   * While the user waits for a new code, when they can get one; `null` when a reveal answers at
+   * once. Their latest code is among the offer detail's [OfferDetail.couponCodes].
+   */
+  public val nextRevealAt: Instant?,
+  /** Where a tap leads. */
+  public val clickOut: ClickOut,
+  /** The feed load of the offer it came with, which its reveal names. */
+  internal val feed: FeedLoad?,
 )
 
 /**
- * An offer of a brand, with its benefits.
+ * An offer of a brand, with its coupons.
  *
  * Its texts can differ per user and per request: do not keep them across users. Texts are German
  * plain text.
@@ -121,8 +132,11 @@ internal constructor(
   public val images: OfferImages,
   /** One to three, the main category first. */
   public val categories: List<OfferCategory>,
-  /** Every benefit the user can get from the offer, in VeraHub's order. */
-  public val benefits: List<Benefit>,
+  /**
+   * Every coupon the user can get from the offer, in VeraHub's order; empty unless the client
+   * states [BenefitKind.COUPON].
+   */
+  public val coupons: List<Coupon>,
   /** The feed load the offer was listed in, which its views and its detail name. */
   internal val feed: FeedLoad?,
 ) {
@@ -161,7 +175,7 @@ internal class FeedLoad(val id: String, val loadedAt: Instant?) {
   }
 }
 
-/** Where a tap on a benefit or a holding leads. */
+/** Where a tap on a coupon or a coupon code leads. */
 public data class ClickOut
 internal constructor(
   /**
@@ -171,84 +185,60 @@ internal constructor(
   public val url: String,
 )
 
-/** An offer with what belongs to the user, from [VeraHubClient.offerDetail]. */
+/** An offer with the user's coupon codes from it, from [VeraHubClient.offerDetail]. */
 public data class OfferDetail
 internal constructor(
   /** The offer in the same shape as in the list. */
   public val offer: Offer,
-  /** One entry per benefit in `offer.benefits`, in the same order. */
-  public val benefits: List<BenefitForUser>,
   /**
-   * What the user holds from any of the offer's benefits, newest first, also from benefits no
-   * longer listed.
+   * The coupon codes the user holds from the offer, newest first, also from coupons no longer among
+   * its [Offer.coupons]. Show a code from here; reveal only when the user asks for a new one.
    */
-  public val holdings: List<HoldingEntry>,
-) {
-  /** The user's state of one of the offer's benefits. */
-  public fun user(of: Benefit): BenefitForUser? = benefits.firstOrNull { it.benefitId == of.id }
-}
-
-/** One benefit of an offer as it stands for the user. */
-public data class BenefitForUser
-internal constructor(
-  public val benefitId: String,
-  /**
-   * While a cooldown runs, when the user can reveal the benefit for a new code; `null` when a
-   * reveal answers at once.
-   */
-  public val nextRevealAt: Instant?,
-  /** Where a tap leads; always present for a coupon. */
-  public val clickOut: ClickOut?,
+  public val couponCodes: List<CouponCode>,
 )
 
-/** A benefit the user holds, such as a revealed coupon code. */
-public data class Holding
+/**
+ * What the user got from one reveal of a coupon: the same on every route. Its texts are read when
+ * it is fetched, so a correction reaches it.
+ */
+public data class CouponCode
 internal constructor(
   public val id: String,
-  public val kind: BenefitKind,
-  public val benefitId: String,
-  public val offerId: String,
-  /** When the user received it. */
-  public val heldAt: Instant,
-  /** When it stops working at the brand's shop; `null` if it never does. */
-  public val expiresAt: Instant?,
-  /** Whether [expiresAt] has passed. Expired holdings stay; hide them if you like. */
-  public val isExpired: Boolean,
-  /** Where a tap leads; always present for a coupon. */
-  public val clickOut: ClickOut?,
-  /** The coupon, when [kind] is [BenefitKind.COUPON]. */
-  public val coupon: HoldingCoupon?,
-)
-
-/** A coupon the user holds. */
-public data class HoldingCoupon
-internal constructor(
   /** The code to enter at the brand's checkout. Show it unaltered. */
   public val code: String,
+  /** When the user got it. */
+  public val revealedAt: Instant,
+  /** When it stops working at the brand's shop; `null` if it never does. */
+  public val expiresAt: Instant?,
+  /** Whether [expiresAt] has passed. Expired codes stay listed; hide them if you like. */
+  public val isExpired: Boolean,
+  /** Where a tap leads. */
+  public val clickOut: ClickOut,
+  /** The coupon it came from. */
+  public val coupon: CouponCodeCoupon,
+  /** The offer it came from. */
+  public val offer: CouponCodeOffer,
 )
 
-/** A holding with the benefit and offer it came from, as the holdings list shows it. */
-public data class HoldingEntry
+/** The coupon a coupon code came from. */
+public data class CouponCodeCoupon
 internal constructor(
-  public val holding: Holding,
-  public val benefit: HeldBenefit,
-  public val offer: HeldOffer,
-) {
-  /** The holding's id. */
-  public val id: String
-    get() = holding.id
-}
-
-/** The benefit a holding came from. */
-public data class HeldBenefit
-internal constructor(
-  public val valueText: String,
+  /** The coupon's id; pass it to [VeraHubClient.reveal] for a new code after [nextRevealAt]. */
+  public val id: String,
+  /** Up to 60 characters. */
   public val title: String,
+  /** The short value, up to 16 characters, such as "25 %". */
+  public val valueText: String,
+  /** What applies to it, up to 500 characters. */
   public val conditions: String?,
+  /** When it can no longer be revealed; `null` while no end is set. */
+  public val endsAt: Instant?,
+  /** While the user waits for a new code, when they can get one. */
+  public val nextRevealAt: Instant?,
 )
 
-/** The offer a holding came from. */
-public data class HeldOffer
+/** The offer a coupon code came from. */
+public data class CouponCodeOffer
 internal constructor(
   public val id: String,
   /** Whether the offer is listed for the user now, so its detail can be opened. */

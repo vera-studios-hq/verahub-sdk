@@ -43,24 +43,29 @@ struct WireOfferCategory: Decodable {
   let name: String
 }
 
-struct WireBenefit: Decodable {
+struct WireClickOut: Decodable {
+  let url: URL
+
+  var model: ClickOut { ClickOut(url: url) }
+}
+
+struct WireCoupon: Decodable {
   let id: String
-  let kind: String
-  let valueText: String
   let title: String
+  let valueText: String
   let conditions: String?
   let endsAt: Date?
+  let nextRevealAt: Date?
+  let clickOut: WireClickOut
 
-  /// `nil` for a kind this SDK version cannot show.
-  var model: Benefit? {
-    let kind = BenefitKind(rawValue: kind)
-    guard BenefitKind.supported.contains(kind) else { return nil }
-    return Benefit(
-      id: id, kind: kind, valueText: valueText, title: title, conditions: conditions,
-      endsAt: endsAt)
+  func model(feed: FeedLoad?) -> Coupon {
+    Coupon(
+      id: id, title: title, valueText: valueText, conditions: conditions, endsAt: endsAt,
+      nextRevealAt: nextRevealAt, clickOut: clickOut.model, feed: feed)
   }
 }
 
+/// An offer, in the list and as the detail's own fields.
 struct WireOffer: Decodable {
   let id: String
   let brand: WireBrand
@@ -70,14 +75,15 @@ struct WireOffer: Decodable {
   let description: String
   let images: WireOfferImages
   let categories: [WireOfferCategory]
-  let benefits: [WireBenefit]
+  let coupons: [Lossy<WireCoupon>]
 
-  func model(feed: FeedLoad?) -> Offer {
+  func model(feed: FeedLoad?, log: Log) -> Offer {
     Offer(
       id: id, brand: brand.model, valueText: valueText, title: title, subline: subline,
       description: description, images: images.model,
       categories: categories.map { OfferCategory(key: $0.key, name: $0.name) },
-      benefits: benefits.compactMap(\.model), feed: feed)
+      coupons: coupons.readable("an offer's coupons", log: log).map { $0.model(feed: feed) },
+      feed: feed)
   }
 }
 
@@ -126,120 +132,70 @@ struct WireCategoryList: Decodable {
   let items: [Lossy<WireCategory>]
 }
 
-struct WireClickOut: Decodable {
-  let url: URL
-
-  var model: ClickOut { ClickOut(url: url) }
-}
-
-struct WireBenefitForUser: Decodable {
-  let benefitId: String
-  let nextRevealAt: Date?
-  let clickOut: WireClickOut?
-}
-
-struct WireOfferForUser: Decodable {
-  let benefits: [WireBenefitForUser]
-  let holdings: [WireHoldingEntry]
-}
-
 struct WireOfferDetail: Decodable {
   let offer: WireOffer
-  let user: WireOfferForUser
+  let couponCodes: [Lossy<WireCouponCode>]
 
-  func model(feed: FeedLoad?) -> OfferDetail {
-    let offer = offer.model(feed: feed)
-    let shown = Set(offer.benefits.map(\.id))
-    return OfferDetail(
-      offer: offer,
-      benefits: user.benefits.filter { shown.contains($0.benefitId) }.map {
-        BenefitForUser(
-          benefitId: $0.benefitId, nextRevealAt: $0.nextRevealAt,
-          clickOut: $0.clickOut?.model)
-      },
-      holdings: user.holdings.compactMap(\.model))
+  private enum CodingKeys: String, CodingKey { case couponCodes }
+
+  init(from decoder: any Decoder) throws {
+    // The detail is the offer's own fields with the user's coupon codes beside them.
+    offer = try WireOffer(from: decoder)
+    couponCodes = try decoder.container(keyedBy: CodingKeys.self)
+      .decode([Lossy<WireCouponCode>].self, forKey: .couponCodes)
+  }
+
+  func model(feed: FeedLoad?, log: Log) -> OfferDetail {
+    OfferDetail(
+      offer: offer.model(feed: feed, log: log),
+      couponCodes: couponCodes.readable("an offer's coupon codes", log: log).map(\.model))
   }
 }
 
-struct WireHolding: Decodable {
+struct WireCouponCode: Decodable {
   struct Coupon: Decodable {
-    let code: String
+    let id: String
+    let title: String
+    let valueText: String
+    let conditions: String?
+    let endsAt: Date?
+    let nextRevealAt: Date?
+  }
+
+  struct Offer: Decodable {
+    let id: String
+    let listed: Bool
+    let brand: WireBrand
   }
 
   let id: String
-  let kind: String
-  let benefitId: String
-  let offerId: String
-  let heldAt: Date
+  let code: String
+  let revealedAt: Date
   let expiresAt: Date?
   let expired: Bool
-  let clickOut: WireClickOut?
-  let coupon: Coupon?
+  let clickOut: WireClickOut
+  let coupon: Coupon
+  let offer: Offer
 
-  /// `nil` for a kind this SDK version cannot show.
-  var model: Holding? {
-    let kind = BenefitKind(rawValue: kind)
-    guard BenefitKind.supported.contains(kind) else { return nil }
-    return Holding(
-      id: id, kind: kind, benefitId: benefitId, offerId: offerId, heldAt: heldAt,
-      expiresAt: expiresAt, isExpired: expired, clickOut: clickOut?.model,
-      coupon: coupon.map { HoldingCoupon(code: $0.code) })
+  var model: CouponCode {
+    CouponCode(
+      id: id, code: code, revealedAt: revealedAt, expiresAt: expiresAt, isExpired: expired,
+      clickOut: clickOut.model,
+      coupon: CouponCodeCoupon(
+        id: coupon.id, title: coupon.title, valueText: coupon.valueText,
+        conditions: coupon.conditions, endsAt: coupon.endsAt, nextRevealAt: coupon.nextRevealAt),
+      offer: CouponCodeOffer(id: offer.id, isListed: offer.listed, brand: offer.brand.model))
   }
 }
 
-struct WireHeldBenefit: Decodable {
-  let valueText: String
-  let title: String
-  let conditions: String?
-}
-
-struct WireHeldOffer: Decodable {
-  let id: String
-  let listed: Bool
-  let brand: WireBrand
-}
-
-struct WireHoldingEntry: Decodable {
-  let holding: WireHolding
-  let benefit: WireHeldBenefit
-  let offer: WireHeldOffer
-
-  var model: HoldingEntry? {
-    holding.model.map {
-      HoldingEntry(
-        holding: $0,
-        benefit: HeldBenefit(
-          valueText: benefit.valueText, title: benefit.title, conditions: benefit.conditions),
-        offer: HeldOffer(id: offer.id, isListed: offer.listed, brand: offer.brand.model))
-    }
-  }
-}
-
-struct WireHoldingList: Decodable {
-  let items: [Lossy<WireHoldingEntry>]
+struct WireCouponCodeList: Decodable {
+  let items: [Lossy<WireCouponCode>]
   let nextCursor: String?
 }
 
-struct WireRevealResult: Decodable {
-  let outcome: String
-  let holding: WireHolding
-  let nextRevealAt: Date?
-
-  func model() throws -> RevealResult {
-    guard let holding = holding.model else {
-      throw VeraHubError(
-        .unexpected,
-        "VeraHub revealed a \(holding.kind) holding, which this SDK version cannot show.")
-    }
-    switch outcome {
-    case "already-held": return .alreadyHeld(holding, nextRevealAt: nextRevealAt)
-    case "cooldown":
-      if let nextRevealAt { return .cooldown(holding, nextRevealAt: nextRevealAt) }
-      return .alreadyHeld(holding, nextRevealAt: nil)
-    // `allocated`, and an outcome this version does not know, which the spec says is a success.
-    default: return .revealed(holding, nextRevealAt: nextRevealAt)
-    }
-  }
+struct WireRevealCoupon: Encodable, Sendable {
+  let couponId: String
+  let feedId: String?
 }
 
 struct WireConsent: Codable, Sendable {
@@ -262,14 +218,12 @@ struct WireClientEvent: Encodable, Sendable {
 extension RevealUnavailableReason {
   /// The reason a reveal's problem stands for, or `nil` for a problem that is an error.
   init?(_ problem: Problem) {
+    guard problem.status == 409 else { return nil }
     switch problem.code {
     case "sold-out": self = .soldOut
     case "quota-reached": self = .quotaReached
     case "not-available": self = .notAvailable
-    case "user-limit-reached": self = .limitReached(until: problem.nextRevealAt)
-    default:
-      guard problem.status == 409 else { return nil }
-      self = .other
+    default: self = .other
     }
   }
 }
@@ -278,7 +232,6 @@ struct WireProblem: Decodable {
   let code: String?
   let detail: String?
   let requestId: String?
-  let nextRevealAt: Date?
 }
 
 enum JSON {

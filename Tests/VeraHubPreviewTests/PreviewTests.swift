@@ -5,89 +5,119 @@ import VeraHubPreview
 
 @Suite struct PreviewTests {
   @Test func showsTheSampleOffersAndCategoriesWithoutABackend() async throws {
-    let client = VeraHubPreview(latency: 0).client
+    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
     let offers = try await client.offers().loadNext()
     #expect(offers.map(\.brand.name) == ["Alpenwerk"])
     #expect(try await client.offers(category: "pets").loadNext().isEmpty)
     #expect(try await client.offers(category: "fashion").loadNext().count == 1)
     #expect(try await client.categories().first?.key == "fashion")
     let detail = try await client.offerDetail(for: offers[0])
-    #expect(detail.benefits.count == 2)
+    #expect(detail.offer.coupons.count == 2)
+    #expect(detail.couponCodes.count == 1)
   }
 
   @Test func theSampleListsArePagedByTheChosenPageSize() async throws {
-    let client = VeraHubPreview(latency: 0).client
+    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
     let offer = try #require(try await client.offers(pageSize: 1).loadNext().first)
-    _ = try await client.reveal(offer.benefits[1])
+    _ = try await client.reveal(offer.coupons[1])
 
-    let holdings = client.holdings(pageSize: 1)
-    let first = try await holdings.loadNext()
-    #expect(await holdings.isComplete == false)
-    let second = try await holdings.loadNext()
+    let couponCodes = client.couponCodes(pageSize: 1)
+    let first = try await couponCodes.loadNext()
+    #expect(await couponCodes.isComplete == false)
+    let second = try await couponCodes.loadNext()
 
     #expect(first.count == 1)
     #expect(second.count == 1)
-    #expect(await holdings.isComplete)
-    #expect(first[0].holding.benefitId == offer.benefits[1].id)
-    #expect(second[0].holding.benefitId == offer.benefits[0].id)
-    #expect(try await client.holdings().loadNext().count == 2)
+    #expect(await couponCodes.isComplete)
+    #expect(first[0].coupon.id == offer.coupons[1].id)
+    #expect(second[0].coupon.id == offer.coupons[0].id)
+    #expect(try await client.couponCodes().loadNext().count == 2)
   }
 
   @Test func codesAreVisiblyFake() async throws {
-    let client = VeraHubPreview(latency: 0).client
-    let holdings = try await client.holdings().loadNext()
-    #expect(holdings.count == 1)
-    #expect(holdings.allSatisfy { $0.holding.coupon?.code.hasPrefix("PREVIEW-") == true })
+    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
+    let couponCodes = try await client.couponCodes().loadNext()
+    #expect(couponCodes.count == 1)
+    #expect(couponCodes.allSatisfy { $0.code.hasPrefix("PREVIEW-") })
   }
 
-  @Test func revealGivesANewCodeOnceAndThenTheSameHolding() async throws {
-    let client = VeraHubPreview(latency: 0).client
+  @Test func revealGivesANewCodeOnceAndThenTheSameOne() async throws {
+    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
     let offer = try #require(try await client.offers().loadNext().first)
-    let notHeld = offer.benefits[1]
+    let notHeld = offer.coupons[1]
 
     let first = try await client.reveal(notHeld)
-    guard case .revealed(let holding, _) = first else {
-      Issue.record("expected revealed, got \(first)")
+    guard case .revealed(let couponCode, created: true) = first else {
+      Issue.record("expected a new code, got \(first)")
       return
     }
-    #expect(holding.coupon?.code.hasPrefix("PREVIEW-") == true)
-    #expect(holding.benefitId == notHeld.id)
+    #expect(couponCode.code.hasPrefix("PREVIEW-"))
+    #expect(couponCode.coupon.id == notHeld.id)
+    #expect(couponCode.coupon.title == "10 % auf alles")
     // A code that is the user's for good: no new one comes, before the reveal or after it.
-    #expect(first == .revealed(holding, nextRevealAt: nil))
-    #expect(try await client.offerDetail(for: offer).benefits[1].nextRevealAt == nil)
-    #expect(try await client.reveal(notHeld) == .alreadyHeld(holding, nextRevealAt: nil))
-    let held = try await client.holdings().loadNext()
-    #expect(held.first?.holding == holding)
-    #expect(held.first?.benefit.title == "10 % auf alles")
-    #expect(try await client.offerDetail(for: offer).holdings.count == 2)
+    #expect(couponCode.coupon.nextRevealAt == nil)
+    #expect(try await client.offerDetail(for: offer).offer.coupons[1].nextRevealAt == nil)
+    #expect(try await client.reveal(notHeld) == .revealed(couponCode, created: false))
+    #expect(try await client.couponCodes().loadNext().first == couponCode)
+    #expect(try await client.couponCode(id: couponCode.id) == couponCode)
+    #expect(try await client.offerDetail(for: offer).couponCodes.count == 2)
   }
 
-  @Test func aHeldBenefitWithACooldownAnswersCooldownWithTheHeldCode() async throws {
-    let client = VeraHubPreview(latency: 0).client
+  @Test func aHeldCouponWithAWaitingPeriodAnswersTheHeldCode() async throws {
+    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
     let offer = try #require(try await client.offers().loadNext().first)
-    let held = try #require(try await client.holdings().loadNext().first?.holding)
-    // The sample: the first benefit is held, and a new code comes when its cooldown ends.
-    #expect(held.benefitId == offer.benefits[0].id)
-    let state = try await client.offerDetail(for: offer).benefits[0]
-    let nextRevealAt = try #require(state.nextRevealAt)
+    let held = try #require(try await client.couponCodes().loadNext().first)
+    // The sample: the first coupon is held, and a new code comes when its waiting period ends.
+    #expect(held.coupon.id == offer.coupons[0].id)
+    let nextRevealAt = try #require(offer.coupons[0].nextRevealAt)
     #expect(nextRevealAt > Date())
+    #expect(held.coupon.nextRevealAt == nextRevealAt)
 
-    let result = try await client.reveal(offer.benefits[0])
-    #expect(result == .cooldown(held, nextRevealAt: nextRevealAt))
-    #expect(try await client.holdings().loadNext().count == 1)
+    let result = try await client.reveal(offer.coupons[0])
+    #expect(result == .revealed(held, created: false))
+    #expect(try await client.couponCodes().loadNext().count == 1)
+  }
+
+  @Test func anUnknownCouponOrCouponCodeIsNotFound() async throws {
+    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
+    do {
+      _ = try await client.reveal(couponId: "nope")
+      Issue.record("Expected couponNotFound")
+    } catch let error as VeraHubError {
+      #expect(error.kind == .couponNotFound)
+    }
+    do {
+      _ = try await client.couponCode(id: "nope")
+      Issue.record("Expected couponCodeNotFound")
+    } catch let error as VeraHubError {
+      #expect(error.kind == .couponCodeNotFound)
+    }
+  }
+
+  @Test func aPreviewWithoutBenefitKindsFailsAsTheClientDoes() async throws {
+    let client = VeraHubPreview(benefitKinds: [], latency: 0).client
+    do {
+      _ = try await client.categories()
+      Issue.record("Expected misconfigured")
+    } catch let error as VeraHubError {
+      #expect(error.kind == .misconfigured)
+    }
   }
 
   @Test func revealCanAnswerUnavailable() async throws {
-    let client = VeraHubPreview(reveal: .unavailable(.soldOut), latency: 0).client
+    let client = VeraHubPreview(benefitKinds: [.coupon], reveal: .unavailable(.soldOut), latency: 0)
+      .client
     let offer = try #require(try await client.offers().loadNext().first)
-    #expect(try await client.reveal(offer.benefits[0]) == .unavailable(.soldOut))
+    #expect(try await client.reveal(offer.coupons[0]) == .unavailable(.soldOut))
   }
 
   @Test func revealCanBeRateLimited() async throws {
-    let client = VeraHubPreview(reveal: .rateLimited(retryAfter: 42), latency: 0).client
+    let client = VeraHubPreview(
+      benefitKinds: [.coupon], reveal: .rateLimited(retryAfter: 42), latency: 0
+    ).client
     let offer = try #require(try await client.offers().loadNext().first)
     do {
-      let result = try await client.reveal(offer.benefits[1])
+      let result = try await client.reveal(offer.coupons[1])
       Issue.record("Expected rateLimited, got \(result)")
     } catch let error as VeraHubError {
       #expect(error.kind == .rateLimited)
@@ -95,18 +125,19 @@ import VeraHubPreview
       #expect(error.problemCode == "rate-limited")
       #expect(error.retryAfter == 42)
     }
-    #expect(try await client.holdings().loadNext().count == 1)
+    #expect(try await client.couponCodes().loadNext().count == 1)
   }
 
   @Test func aShortRateLimitIsWaitedOutBeforeTheRevealThrows() async throws {
     let clock = RunawayClock()
     let client = VeraHubPreview(
-      userId: "preview-user", consent: Consent(analytics: true, personalisation: true),
+      benefitKinds: [.coupon], userId: "preview-user",
+      consent: Consent(analytics: true, personalisation: true),
       reveal: .rateLimited(retryAfter: 2.5), latency: 0, clock: clock
     ).client
     let offer = try #require(try await client.offers().loadNext().first)
     do {
-      let result = try await client.reveal(offer.benefits[1])
+      let result = try await client.reveal(offer.coupons[1])
       Issue.record("Expected rateLimited, got \(result)")
     } catch let error as VeraHubError {
       #expect(error.kind == .rateLimited)
@@ -122,12 +153,13 @@ import VeraHubPreview
     async throws
   {
     let client = VeraHubPreview(
-      userId: "preview-user", consent: Consent(analytics: true, personalisation: true),
+      benefitKinds: [.coupon], userId: "preview-user",
+      consent: Consent(analytics: true, personalisation: true),
       reveal: .rateLimited(retryAfter: retryAfter), latency: 0, clock: RunawayClock()
     ).client
     let offer = try #require(try await client.offers().loadNext().first)
     do {
-      let result = try await client.reveal(offer.benefits[1])
+      let result = try await client.reveal(offer.coupons[1])
       Issue.record("Expected rateLimited, got \(result)")
     } catch let error as VeraHubError {
       #expect(error.kind == .rateLimited)
@@ -136,7 +168,7 @@ import VeraHubPreview
   }
 
   @Test func anUnknownOfferIsNotFound() async throws {
-    let client = VeraHubPreview(latency: 0).client
+    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
     do {
       _ = try await client.offerDetail(offerId: "nope")
       Issue.record("Expected offerNotFound")
@@ -147,7 +179,8 @@ import VeraHubPreview
 
   @Test func recordsTheViewsTheClientSends() async throws {
     let preview = VeraHubPreview(
-      userId: "preview-user", consent: Consent(analytics: true, personalisation: false),
+      benefitKinds: [.coupon], userId: "preview-user",
+      consent: Consent(analytics: true, personalisation: false),
       reveal: .succeed, latency: 0, clock: RunawayClock())
     let offer = try #require(try await preview.client.offers().loadNext().first)
     preview.client.offerBecameVisible(offer)

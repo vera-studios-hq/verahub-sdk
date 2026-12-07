@@ -14,18 +14,18 @@ import VeraHub
 ///
 /// ```swift
 /// #Preview {
-///   OfferList(client: VeraHubPreview().client)
+///   OfferList(client: VeraHubPreview(benefitKinds: [.coupon]).client)
 /// }
 /// ```
 public final class VeraHubPreview: Sendable {
   /// What a reveal answers in the preview.
   public enum RevealBehaviour: Sendable, Hashable {
-    /// A benefit the user does not hold gives them a new code. One they hold answers as a
-    /// deployment does: ``VeraHub/RevealResult/cooldown(_:nextRevealAt:)`` with the held code
-    /// while a new one is still to come, as for the sample's held benefit, and
-    /// ``VeraHub/RevealResult/alreadyHeld(_:nextRevealAt:)`` otherwise.
+    /// A coupon the user holds no code of gives them a new one,
+    /// ``VeraHub/RevealResult/revealed(_:created:)`` with `created` `true`. One they hold a code
+    /// of, such as the sample's coupon with a waiting period, answers that code with `created`
+    /// `false`, as a deployment does.
     case succeed
-    /// Every reveal answers as if the benefit were unavailable for this reason.
+    /// Every reveal answers as if the coupon were unavailable for this reason.
     case unavailable(RevealUnavailableReason)
     /// Every reveal is refused as one over the user's reveal limit: it throws a
     /// ``VeraHub/VeraHubError`` of the kind ``VeraHub/VeraHubError/Kind/rateLimited`` whose
@@ -53,29 +53,32 @@ public final class VeraHubPreview: Sendable {
   /// Creates a preview client.
   ///
   /// - Parameters:
+  ///   - benefitKinds: The benefit kinds your screens show, as you state them for the client.
   ///   - userId: The end user the client acts for.
   ///   - consent: The consent the user has given.
   ///   - reveal: What a reveal answers.
   ///   - latency: Seconds each answer takes, to show your loading states.
   public convenience init(
+    benefitKinds: Set<BenefitKind>,
     userId: String = "preview-user",
     consent: Consent = Consent(analytics: true, personalisation: true),
     reveal: RevealBehaviour = .succeed,
     latency: Double = 0.3
   ) {
     self.init(
-      userId: userId, consent: consent, reveal: reveal, latency: latency, clock: nil)
+      benefitKinds: benefitKinds, userId: userId, consent: consent, reveal: reveal,
+      latency: latency, clock: nil)
   }
 
   package init(
-    userId: String, consent: Consent, reveal: RevealBehaviour, latency: Double,
-    clock: (any SDKClock)?
+    benefitKinds: Set<BenefitKind>, userId: String, consent: Consent, reveal: RevealBehaviour,
+    latency: Double, clock: (any SDKClock)?
   ) {
     let server = PreviewServer(reveal: reveal, latency: latency, now: clock?.now() ?? Date())
     self.server = server
     client = VeraHubClient(
-      userId: userId, consent: consent, token: { _ in "preview-token" }, transport: server,
-      clock: clock)
+      userId: userId, benefitKinds: benefitKinds, consent: consent,
+      token: { _ in "preview-token" }, transport: server, clock: clock)
   }
 
   /// The offer views the client has sent so far: offers your app reported visible for a second.

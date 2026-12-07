@@ -37,9 +37,11 @@ import kotlinx.coroutines.launch
  * its token, offer views, and timers live in memory and end with it.
  *
  * ```kotlin
- * val client = VeraHubClient(context, VeraHubEnvironment.sandbox, user.id, consent) { userId ->
- *   myBackend.verahubToken(userId)
- * }
+ * val client =
+ *   VeraHubClient(context, VeraHubEnvironment.sandbox, user.id, setOf(BenefitKind.COUPON), consent) {
+ *     userId ->
+ *     myBackend.verahubToken(userId)
+ *   }
  * val offers = client.offers()
  * val firstPage = offers.loadNext()
  * ```
@@ -49,6 +51,7 @@ private constructor(
   environment: VeraHubEnvironment,
   /** The end user this client acts for. */
   public val userId: String,
+  benefitKinds: Set<BenefitKind>,
   consent: Consent,
   logLevel: VeraHubLogLevel,
   token: suspend (userId: String) -> String,
@@ -69,7 +72,8 @@ private constructor(
         CoroutineExceptionHandler { _, error -> log.error { "A background task failed: $error" } },
     )
   }
-  private val session = Session(environment, userId, token, transport, clock, context, log, scope)
+  private val session =
+    Session(environment, userId, benefitKinds, token, transport, clock, context, log, scope)
   private val pipeline = EventPipeline(session, consent, scope)
   private val views =
     ViewTracker(consent.analytics, clock, log, scope) { event, feed ->
@@ -89,6 +93,10 @@ private constructor(
    * @param environment The deployment your backend's user tokens come from.
    * @param userId Your id of the user, as your backend names them when it asks VeraHub for a token:
    *   1 to 128 letters, digits, `.`, `_`, `~`, or `-`, starting with a letter or digit.
+   * @param benefitKinds The benefit kinds your screens show, such as `setOf(BenefitKind.COUPON)`.
+   *   VeraHub sends offers and counts for these kinds only, so a kind a later SDK version knows
+   *   never reaches a build that does not state it. Without a kind, every call fails with
+   *   [VeraHubException.Kind.MISCONFIGURED].
    * @param consent The consent the user has given. Pass changes to [updateConsent].
    * @param logLevel How much the SDK writes to Logcat; off by default.
    * @param token Returns a user token for `userId` from your backend. The client calls it when it
@@ -103,12 +111,14 @@ private constructor(
     context: Context,
     environment: VeraHubEnvironment,
     userId: String,
+    benefitKinds: Set<BenefitKind>,
     consent: Consent,
     logLevel: VeraHubLogLevel = VeraHubLogLevel.OFF,
     token: suspend (userId: String) -> String,
   ) : this(
     environment,
     userId,
+    benefitKinds,
     consent,
     logLevel,
     token,
@@ -124,6 +134,7 @@ private constructor(
   @InternalVeraHubApi
   public constructor(
     userId: String,
+    benefitKinds: Set<BenefitKind>,
     consent: Consent,
     token: suspend (userId: String) -> String,
     transport: Transport,
@@ -133,6 +144,7 @@ private constructor(
   ) : this(
     VeraHubEnvironment.custom("https://publisher-api.invalid"),
     userId,
+    benefitKinds,
     consent,
     logLevel,
     token,
@@ -148,6 +160,7 @@ private constructor(
   internal constructor(
     environment: VeraHubEnvironment,
     userId: String,
+    benefitKinds: Set<BenefitKind>,
     consent: Consent,
     token: suspend (userId: String) -> String,
     transport: Transport,
@@ -159,6 +172,7 @@ private constructor(
   ) : this(
     environment,
     userId,
+    benefitKinds,
     consent,
     logLevel,
     token,
@@ -182,7 +196,7 @@ private constructor(
   public fun offers(category: String? = null, pageSize: Int? = null): PagedList<Offer> {
     var feed: FeedLoad? = null
     return PagedList { cursor ->
-      val query = (Endpoint.benefitKinds + Endpoint.limit(pageSize)).toMutableList()
+      val query = Endpoint.limit(pageSize).toMutableList()
       if (category != null) query += "category" to category
       if (cursor != null) query += "cursor" to cursor
       val endpoint = Endpoint.get("offers", query = query)
@@ -192,7 +206,7 @@ private constructor(
         // One feed load keeps the feedId of its first page, and the time it was loaded.
         val load = feed ?: FeedLoad(feedId, session.clock.now()).also { feed = it }
         PagedList.Page(
-          page.array("items").readable("the offers", log) { Wire.offer(it, load) },
+          page.array("items").readable("the offers", log) { Wire.offer(it, load, log) },
           page.stringOrNull("nextCursor"),
         )
       }
@@ -201,19 +215,19 @@ private constructor(
 
   /** Every category, in VeraHub's order, each with the number of offers listed in it. */
   public suspend fun categories(): List<CategorySummary> {
-    val endpoint = Endpoint.get("categories", query = Endpoint.benefitKinds)
+    val endpoint = Endpoint.get("categories")
     val json = session.json(endpoint)
     return session.read(endpoint, json) {
       it.array("items").readable("the categories", log, Wire::category)
     }
   }
 
-  /** The detail of an offer from a list, with what belongs to the user. */
+  /** The detail of an offer from a list, with the user's coupon codes from it. */
   public suspend fun offerDetail(offer: Offer): OfferDetail = loadOfferDetail(offer.id, offer.feed)
 
   /**
    * The detail of an offer by its id, for an offer opened from elsewhere, such as a deep link or a
-   * holding.
+   * coupon code.
    */
   public suspend fun offerDetail(offerId: String): OfferDetail = loadOfferDetail(offerId, null)
 
@@ -230,51 +244,72 @@ private constructor(
   }
 
   private suspend fun loadOfferDetail(offerId: String, feed: FeedLoad?): OfferDetail {
-    val query = Endpoint.benefitKinds.toMutableList()
     // The feed load it was opened from, so the open traces back to its list; VeraHub ignores one
     // that is too old.
-    if (feed != null) query += "feedId" to feed.id
-    val endpoint = Endpoint.get("offers", Session.pathId(offerId), query = query)
+    val query = if (feed != null) listOf("feedId" to feed.id) else emptyList()
+    val id = Session.pathId(offerId, VeraHubException.Kind.OFFER_NOT_FOUND, "offer")
+    val endpoint = Endpoint.get("offers", id, query = query)
     val json = session.json(endpoint)
-    return session.read(endpoint, json) { Wire.offerDetail(it, feed) }
+    return session.read(endpoint, json) { Wire.offerDetail(it, feed, log) }
   }
 
   // Coupons
 
-  /** Reveals a coupon to the user: gives them a code, or tells why they cannot get one now. */
-  public suspend fun reveal(benefit: Benefit): RevealResult = reveal(benefit.id)
+  /**
+   * Reveals a coupon to the user: gives them a code, returns the one they hold, or tells why they
+   * cannot get one now. The click-out of the code names the feed load of the coupon's offer.
+   *
+   * Reveal only when the user asks for a code. To show a code they have, read it: from the offer
+   * detail's [OfferDetail.couponCodes], [couponCodes], or [couponCode]. A reveal after the waiting
+   * period ([Coupon.nextRevealAt]) hands out a new code.
+   */
+  public suspend fun reveal(coupon: Coupon): RevealResult = reveal(coupon.id, coupon.feed?.id)
 
   /**
-   * Reveals a coupon by its benefit's id, such as a holding's [Holding.benefitId] after a cooldown.
+   * Reveals a coupon by its id, such as a coupon code's [CouponCodeCoupon.id] after its waiting
+   * period, as [reveal] does for a coupon of an offer.
    */
-  public suspend fun reveal(benefitId: String): RevealResult {
-    val endpoint = Endpoint.post("benefits", Session.pathId(benefitId), "reveal")
+  public suspend fun reveal(couponId: String): RevealResult = reveal(couponId, null)
+
+  private suspend fun reveal(couponId: String, feedId: String?): RevealResult {
+    val id = Session.bodyId(couponId, VeraHubException.Kind.COUPON_NOT_FOUND, "coupon")
+    val endpoint = Endpoint.send("POST", "coupon-codes") { Wire.revealCoupon(id, feedId) }
     val answer = session.jsonOrProblem(endpoint)
     val json = answer.getOrElse { error ->
       val problem = error as Problem
       val reason = Wire.unavailableReason(problem) ?: throw session.error(problem)
       return RevealResult.Unavailable(reason)
     }
-    return session.read(endpoint, json, Wire::revealResult)
+    val couponCode = session.read(endpoint, json.body, Wire::couponCode)
+    return RevealResult.Revealed(couponCode, created = json.status == 201)
   }
 
   /**
-   * What the user holds, newest first.
+   * The coupon codes the user holds, newest first, expired ones included.
    *
-   * @param pageSize Up to this many entries per page, 1 to 100: a smaller size counts as 1, a
-   *   larger one as 100. `null` for VeraHub's default of 50.
+   * @param pageSize Up to this many codes per page, 1 to 100: a smaller size counts as 1, a larger
+   *   one as 100. `null` for VeraHub's default of 50.
    */
-  public fun holdings(pageSize: Int? = null): PagedList<HoldingEntry> = PagedList { cursor ->
-    val query = (Endpoint.benefitKinds + Endpoint.limit(pageSize)).toMutableList()
+  public fun couponCodes(pageSize: Int? = null): PagedList<CouponCode> = PagedList { cursor ->
+    val query = Endpoint.limit(pageSize).toMutableList()
     if (cursor != null) query += "cursor" to cursor
-    val endpoint = Endpoint.get("holdings", query = query)
+    val endpoint = Endpoint.get("coupon-codes", query = query)
     val json = session.json(endpoint)
     session.read(endpoint, json) { page ->
       PagedList.Page(
-        page.array("items").readable("the holdings", log, Wire::holdingEntry),
+        page.array("items").readable("the coupon codes", log, Wire::couponCode),
         page.stringOrNull("nextCursor"),
       )
     }
+  }
+
+  /** One coupon code the user holds, by its id, such as from a notification. */
+  public suspend fun couponCode(couponCodeId: String): CouponCode {
+    val id =
+      Session.pathId(couponCodeId, VeraHubException.Kind.COUPON_CODE_NOT_FOUND, "coupon code")
+    val endpoint = Endpoint.get("coupon-codes", id)
+    val json = session.json(endpoint)
+    return session.read(endpoint, json, Wire::couponCode)
   }
 
   // Consent and offer views
@@ -325,6 +360,6 @@ private constructor(
 
   public companion object {
     /** This SDK's version, as it names itself to VeraHub. */
-    public const val SDK_VERSION: String = "0.1.0"
+    public const val SDK_VERSION: String = "0.2.0"
   }
 }

@@ -116,7 +116,8 @@ final class FakeAPI: Transport, @unchecked Sendable {
     // recorded where the request is sent: from a task the client detached it may be reported
     // without its test's name, and one sent after the whole run ended is lost.
     for violation in Spec.publisher.violations(
-      method: received.method, rawPath: received.rawPath, query: query, body: request.httpBody)
+      method: received.method, rawPath: received.rawPath, query: query,
+      headers: request.allHTTPHeaderFields ?? [:], body: request.httpBody)
     {
       Issue.record("The request breaks the spec: \(violation)")
     }
@@ -229,14 +230,14 @@ final class TokenCallback: @unchecked Sendable {
 }
 
 func makeClient(
-  _ api: FakeAPI, userId: String = "u-1",
+  _ api: FakeAPI, userId: String = "u-1", benefitKinds: Set<BenefitKind> = [.coupon],
   consent: Consent = Consent(analytics: true, personalisation: true),
   clock: ManualClock = ManualClock(), token: TokenCallback = TokenCallback("t-1"),
   backgroundTime: FakeBackgroundTime? = nil
 ) -> VeraHubClient {
   VeraHubClient(
-    userId: userId, consent: consent, token: token.callback, transport: api, clock: clock,
-    backgroundTime: backgroundTime)
+    userId: userId, benefitKinds: benefitKinds, consent: consent, token: token.callback,
+    transport: api, clock: clock, backgroundTime: backgroundTime)
 }
 
 extension NSLock {

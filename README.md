@@ -23,7 +23,7 @@ Version**, and add:
 With `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/vera-studios-hq/verahub-sdk", .upToNextMinor(from: "0.1.0")),
+.package(url: "https://github.com/vera-studios-hq/verahub-sdk", .upToNextMinor(from: "0.2.0")),
 ```
 
 A version rule needs a [release](https://github.com/vera-studios-hq/verahub-sdk/releases). Before
@@ -36,8 +36,8 @@ dependency rule **Commit**; in `Package.swift`:
 
 ### Build a screen on sample data
 
-`VeraHubPreview` gives you a client that answers from sample offers, categories, and holdings,
-with no network and no token. Its codes start with `PREVIEW-` and work in no shop.
+`VeraHubPreview` gives you a client that answers from sample offers, categories, and coupon
+codes, with no network and no token. Its codes start with `PREVIEW-` and work in no shop.
 
 ```swift
 import SwiftUI
@@ -71,20 +71,21 @@ struct OfferList: View {
 }
 
 #Preview {
-  OfferList(client: VeraHubPreview().client)
+  OfferList(client: VeraHubPreview(benefitKinds: [.coupon]).client)
 }
 ```
 
 `onAppear` stands in for your own visibility detection here: report an offer visible when at
 least half of it is on screen, and hidden when less than half is.
 
-Reveals answer as on a deployment. The sample user holds the first coupon of the sample offer,
-and a new code for it comes later: revealing it answers `.cooldown` with the held code. The
-second coupon gives a new code, which is the user's for good: revealing it again answers
-`.alreadyHeld`.
+Reveals answer as on a deployment. The sample user holds a code of the first coupon of the sample
+offer, and a new code for it comes later (its `nextRevealAt`): revealing it answers
+`.revealed(code, created: false)` with the held code. The second coupon gives a new code,
+`created: true`, which is the user's for good: revealing it again answers that code with
+`created: false`.
 
-To see your other states, pass options: `VeraHubPreview(reveal: .unavailable(.soldOut))` answers
-every reveal as unavailable, `VeraHubPreview(reveal: .rateLimited(retryAfter: 30))` refuses every
+To see your other states, pass options: `reveal: .unavailable(.soldOut)` answers every reveal as
+unavailable, `reveal: .rateLimited(retryAfter: 30)` refuses every
 reveal as too many in a short time ([Errors](#errors)), and `latency` sets the seconds each answer
 takes. `sentViews` lists the offer views the client has sent.
 
@@ -98,18 +99,29 @@ for it through a callback that gets the `userId` and returns that token as a `St
 let client = VeraHubClient(
   environment: .sandbox,
   userId: user.id,
+  benefitKinds: [.coupon],
   consent: Consent(analytics: user.allowsAnalytics, personalisation: user.allowsPersonalisation)
 ) { userId in
   try await myBackend.verahubToken(for: userId)
 }
 ```
 
+- `benefitKinds` states the kinds of benefit your screens show; today that is `.coupon`. There is
+  no default: offers, their counts, and their details are computed from the kinds you state, so a
+  kind a later SDK version adds reaches your app only once you state it and show it.
 - Create one client per signed-in user and keep it. When the user signs out or another user
   signs in, call `client.signOut()` and create a new client.
 - The client asks your callback for a token when it starts (it sends the consent then), when
   VeraHub says the token expired, and again, with growing pauses for its own background sends,
-  after VeraHub refused a token or the callback threw. Every request names the `userId`, and
+  after VeraHub refused a token or the callback failed. Every request names the `userId`, and
   VeraHub refuses a token of another user, so one user never sees another's codes.
+- An error your callback throws is rethrown by the call that needed the token. A
+  `CancellationError` it throws itself, such as on its own timeout, fails the call as
+  `unexpected`, so the call does not end as cancelled. A value that cannot be a token, empty or
+  with a character a header cannot carry (a trailing newline from a plain-text answer, say), is
+  never sent: the call fails as `misconfigured` without the value in the error or the log. In both
+  cases the next call asks the callback again, and the client's background sends pause as after
+  any callback failure.
 - Pass consent changes with `client.updateConsent(_:)`. Without analytics consent, no offer view
   leaves the device; a send under way stops at its next attempt when the consent is withdrawn or
   the user signs out.
@@ -143,12 +155,12 @@ let detail = try await client.offerDetail(offerId: route.offerId, feedId: route.
 `feedId` is opaque: store it as it is and do not parse it. VeraHub ignores one more than 24 hours
 old; the detail still loads. It is `nil` for an offer not taken from a list, and
 `offerDetail(offerId:)` without it is for an offer opened from elsewhere, such as a deep link or a
-holding.
+coupon code.
 
 A `CategorySummary` has a `key` (what `offers(category:)` takes), a German `name`, and an
 `offerCount`; hide a category with 0.
 
-`offers` and `holdings` take a `pageSize` of 1 to 100; without one, a page holds up to 50. A
+`offers` and `couponCodes` take a `pageSize` of 1 to 100; without one, a page holds up to 50. A
 smaller size counts as 1, a larger one as 100, and every page of a list asks for its first
 page's size.
 
@@ -158,29 +170,44 @@ views in batches, and drops them when the user has not given analytics consent. 
 the connection fails, it sends again after pauses growing from 5 seconds to 5 minutes; when VeraHub
 refuses the consent or the views for good, it stops sending until the consent changes.
 
-### Reveal a coupon
+### Coupons and coupon codes
+
+An offer carries its `coupons`. A coupon has a `title`, a `valueText`, its `conditions`, an
+`endsAt`, a `clickOut`, and, while the user waits for a new code, `nextRevealAt`. The user gets a
+code of a coupon by revealing it; a `CouponCode` is what one reveal gave them: the `code`, when
+it was revealed and when it expires, its `clickOut`, the `coupon` it came from, and the `offer`
+(its brand, and whether it is still listed).
+
+Read a code to show it, and reveal only when the user asks for one. The offer's detail carries
+the user's codes from that offer, newest first; `couponCodes()` lists all of them, expired ones
+included, and `couponCode(id:)` reads one:
 
 ```swift
-switch try await client.reveal(benefit) {
-case .revealed(let holding, _), .alreadyHeld(let holding, _):
-  show(code: holding.coupon?.code, clickOut: holding.clickOut)
-case .cooldown(let holding, let nextRevealAt):
-  show(code: holding.coupon?.code, newCodeFrom: nextRevealAt)
+let detail = try await client.offerDetail(for: offer)
+let held = detail.couponCodes.first { $0.coupon.id == coupon.id }   // show it, if the user has one
+
+switch try await client.reveal(coupon) {                 // when the user taps "Get code"
+case .revealed(let couponCode, _):
+  show(code: couponCode.code, clickOut: couponCode.clickOut)
 case .unavailable(let reason):
-  showUnavailable(reason)                                // soldOut, limitReached(until:), …
+  showUnavailable(reason)                                // soldOut, quotaReached, notAvailable, other
 }
 
-let holdings = client.holdings()                         // what the user holds, newest first
-let firstHoldings = try await holdings.loadNext()        // [HoldingEntry]
+let couponCodes = client.couponCodes()                   // the user's codes, newest first
+let firstCodes = try await couponCodes.loadNext()        // [CouponCode]
+let one = try await client.couponCode(id: storedId)
 ```
 
-A `HoldingEntry` carries the `holding` (its code and click-out), the `benefit` it came from, and
-the `offer` (its brand, and whether it is still listed).
+A reveal of a coupon the user holds a code of returns that code, `created: false`: a code they
+keep for good, or their latest while they wait for a new one (`couponCode.coupon.nextRevealAt`).
+So a repeated tap or a retry never gives a second code. Once the waiting period is over, though,
+a reveal gives a new code: that is why a screen that only shows a code reads it instead.
+`reveal(couponId:)` reveals by id, such as a coupon code's `coupon.id` once its `nextRevealAt`
+has passed.
 
-Every coupon carries a click-out: on the offer's detail as `detail.user(of: benefit)?.clickOut`,
-on a holding entry as `entry.holding.clickOut`. Open its `url` unaltered in the system browser or
-an in-app browser tab (`SFSafariViewController`), never in a web view. Do not store it: use the one
-that comes with the offer or holding each time you load it.
+Every coupon and coupon code carries a click-out. Open its `url` unaltered in the system browser
+or an in-app browser tab (`SFSafariViewController`), never in a web view. Do not store it: use the
+one that comes with the offer or code each time you load it.
 
 ### Errors
 
@@ -194,18 +221,21 @@ Calls throw `VeraHubError`; branch on its `kind`:
 | `signedOut`          | The client was signed out; create a new one.                          |
 | `userDeleted`        | Your backend deleted the user at VeraHub; call `signOut()`.           |
 | `userMismatch`       | The token callback returned a token of another user; nothing shown.   |
-| `offerNotFound`      | The offer or benefit is no longer listed; reload.                     |
+| `offerNotFound`      | The offer is no longer listed; reload.                                |
+| `couponNotFound`     | No coupon has the id passed to `reveal(couponId:)`.                   |
+| `couponCodeNotFound` | The user holds no coupon code with the id passed to `couponCode(id:)`. |
 | `listExpired`        | VeraHub can no longer continue the list; start a new one.             |
 | `sdkUnsupported`     | This SDK version is no longer served; update it.                      |
-| `misconfigured`      | An invalid `userId`, or tokens of another environment.                |
+| `misconfigured`      | An invalid `userId`, no benefit kinds, or an unusable token.          |
 | `unexpected`         | An answer this SDK version does not understand; quote the request id. |
 
 Its `message` is for developers; show users your own words. An error your token callback throws
-is rethrown unchanged. A reveal that gives no code is a result, not an error.
+is rethrown unchanged, except a cancellation of its own (`unexpected`). A reveal that gives no
+code is a result, not an error.
 
 A client whose user was deleted answers `userDeleted` until its token expires, within 60 minutes.
 The next token your backend issues for that `userId`, to this client or a new one, starts a new
-user at VeraHub without holdings.
+user at VeraHub without coupon codes.
 
 The SDK waits out a `Retry-After` of up to 10 seconds itself. A longer one fails the call at once,
 and the error's `retryAfter` says how many seconds to wait. After many reveals in a short time
@@ -214,7 +244,7 @@ again.
 
 To see what the SDK does, pass `logLevel: .info` (or `.debug`) and filter the console for the
 subsystem `io.verahub.sdk`. Logs never contain a token or a code; they name each request by its
-path, offer and benefit ids included, so keep logging off in the app you release.
+path, offer and coupon code ids included, so keep logging off in the app you release.
 
 ## Kotlin
 
@@ -240,8 +270,8 @@ dependencyResolutionManagement { repositories { mavenLocal(); google(); mavenCen
 
 // app/build.gradle.kts
 dependencies {
-  implementation("io.verahub:verahub-android:0.1.0")
-  debugImplementation("io.verahub:verahub-android-preview:0.1.0")
+  implementation("io.verahub:verahub-android:0.2.0")
+  debugImplementation("io.verahub:verahub-android-preview:0.2.0")
 }
 ```
 
@@ -251,8 +281,8 @@ the app you release. The SDK's types are in the package `io.verahub.sdk`, the pr
 
 ### Build a screen on sample data
 
-`VeraHubPreview` gives you a client that answers from sample offers, categories, and holdings,
-with no network and no token. Its codes start with `PREVIEW-` and work in no shop.
+`VeraHubPreview` gives you a client that answers from sample offers, categories, and coupon
+codes, with no network and no token. Its codes start with `PREVIEW-` and work in no shop.
 
 ```kotlin
 @Composable
@@ -277,7 +307,7 @@ fun OfferList(client: VeraHubClient) {
 @Preview
 @Composable
 fun OfferListPreview() {
-  val preview = remember { VeraHubPreview() }
+  val preview = remember { VeraHubPreview(setOf(BenefitKind.COUPON)) }
   OfferList(preview.client)
 }
 ```
@@ -286,12 +316,14 @@ The `DisposableEffect` stands in for your own visibility detection here: report 
 when at least half of it is on screen, and hidden when less than half is.
 
 Reveals answer as on a deployment: revealing the sample user's held coupon answers
-`RevealResult.Cooldown` with the held code; the other coupon gives a new code, and revealing it
-again answers `RevealResult.AlreadyHeld`. To see your other states, pass options:
+`RevealResult.Revealed` with the held code and `created = false`; the other coupon gives a new
+code, `created = true`, and revealing it again answers that code with `created = false`. To see
+your other states, pass options:
 
 ```kotlin
-VeraHubPreview(reveal = VeraHubPreview.RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut))
-VeraHubPreview(reveal = VeraHubPreview.RevealBehaviour.RateLimited(30.seconds))
+val kinds = setOf(BenefitKind.COUPON)
+VeraHubPreview(kinds, reveal = VeraHubPreview.RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut))
+VeraHubPreview(kinds, reveal = VeraHubPreview.RevealBehaviour.RateLimited(30.seconds))
 ```
 
 (`seconds` is `kotlin.time.Duration.Companion.seconds`), and `latency` for how long each answer
@@ -307,6 +339,7 @@ val client = VeraHubClient(
   context,
   VeraHubEnvironment.sandbox,
   user.id,
+  setOf(BenefitKind.COUPON),
   Consent(analytics = user.allowsAnalytics, personalisation = user.allowsPersonalisation),
 ) { userId ->
   myBackend.verahubToken(userId)
@@ -316,9 +349,10 @@ val client = VeraHubClient(
 The client keeps the application context: it names your app's version to VeraHub and sends
 queued offer views when the app goes to the background. Create one client per signed-in user and
 call `client.signOut()` when they sign out or another user signs in. The rules of the Swift
-client hold: consent changes go to `updateConsent`, and `.sandbox` is for building and testing.
+client hold: the benefit kinds have no default, consent changes go to `updateConsent`, and
+`.sandbox` is for building and testing.
 
-### Offers, holdings, and errors
+### Offers, coupon codes, and errors
 
 The calls are `suspend` functions and safe to call from the main thread; the token callback runs
 on a background dispatcher of the client:
@@ -332,21 +366,21 @@ val carousel = client.offers(pageSize = 10)               // up to 10 per page i
 val categories = client.categories()                      // List<CategorySummary>
 val detail = client.offerDetail(offer)                    // or offerDetail(offerId) for a deep link
 val byId = client.offerDetail(route.offerId, route.feedId) // a route that kept id and feedId
-val clickOut = detail.user(benefit)?.clickOut             // a benefit's click-out: open its url
+val coupon = detail.offer.coupons.first()                 // its clickOut: open its url
+val held = detail.couponCodes.firstOrNull { it.coupon.id == coupon.id } // show it, if there is one
 
-when (val result = client.reveal(benefit)) {
-  is RevealResult.Revealed -> show(result.holding.coupon?.code, result.holding.clickOut)
-  is RevealResult.AlreadyHeld -> show(result.holding.coupon?.code, result.holding.clickOut)
-  is RevealResult.Cooldown -> show(result.holding.coupon?.code, newCodeFrom = result.nextRevealAt)
+when (val result = client.reveal(coupon)) {               // when the user taps "Get code"
+  is RevealResult.Revealed -> show(result.couponCode.code, result.couponCode.clickOut)
   is RevealResult.Unavailable -> showUnavailable(result.reason)
 }
-val holdings = client.holdings().loadNext()               // List<HoldingEntry>
-val code = holdings.firstOrNull()?.holding?.coupon?.code
+val couponCodes = client.couponCodes().loadNext()         // List<CouponCode>, newest first
+val one = client.couponCode(storedId)
 ```
 
 A `CategorySummary` has a `key` (what `offers(category = …)` takes), a German `name`, and an
-`offerCount`; hide a category with 0. A `HoldingEntry` has the `holding` (its `coupon?.code` and
-`clickOut`), the `benefit` it came from, and the `offer`. When a navigation route or a
+`offerCount`; hide a category with 0. Coupons and coupon codes are as in
+[Swift](#coupons-and-coupon-codes): read a code to show it and reveal only when the user asks,
+because a reveal after the waiting period gives a new code. When a navigation route or a
 `SavedStateHandle` carries only plain values to the detail screen, keep the offer's `feedId` with
 its id and pass both, as in Swift, so the open is traced to the list. `feedId` is opaque: store it
 as it is and do not parse it. VeraHub ignores one more than 24 hours old; the detail still loads.
@@ -358,8 +392,9 @@ Calls throw `VeraHubException`; branch on its `kind`, which has the kinds of the
 new ones in a minor version, so keep an `else` branch. `retryAfter` is a `Duration`. An exception
 your token callback throws is rethrown unchanged; a cancellation it throws itself, such as its
 own `withTimeout`, fails the call as `UNEXPECTED`. A callback that returns an empty value, or one
-with characters a token cannot have (a trailing newline), fails the call as `MISCONFIGURED`; the
-client asks the callback again for the next call. Pass `logLevel = VeraHubLogLevel.INFO` to see
+with characters a token cannot have (a trailing newline), fails the call as `MISCONFIGURED`,
+without the value in the exception or the log. In both cases the client asks the callback again
+for the next call, and its background sends pause as after any callback failure. Pass `logLevel = VeraHubLogLevel.INFO` to see
 what the SDK does in Logcat under the tag `VeraHub`; as in Swift, keep it off in the app you
 release.
 

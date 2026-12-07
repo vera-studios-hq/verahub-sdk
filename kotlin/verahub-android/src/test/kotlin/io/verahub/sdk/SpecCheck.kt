@@ -20,8 +20,8 @@ val repositoryRoot: File = File(System.getProperty("verahub.root") ?: "../..")
 
 /**
  * The publisher spec in `spec/publisher.json`, to check the requests the SDK sends: the API refuses
- * a query parameter or body field its operation does not define, a missing required one, and a
- * value outside the schema.
+ * a query parameter or body field its operation does not define, a missing required one (a required
+ * header included), and a value outside the schema, in headers too.
  *
  * It checks the schema keywords the spec's requests use. Not checked: `oneOf`, `const`, type
  * arrays, and headers (no request schema has them).
@@ -41,6 +41,8 @@ class Spec(private val document: JsonObject) {
     rawPath: String,
     query: Map<String, List<String>>,
     body: String?,
+    /** The request's headers, by name in any case. */
+    headers: Map<String, String> = emptyMap(),
   ): List<String> {
     val (template, operation, pathValues) =
       operation(method, rawPath) ?: return listOf("$method $rawPath is not in the spec")
@@ -53,6 +55,20 @@ class Spec(private val document: JsonObject) {
       found +=
         check(JsonPrimitive(pathValues[key] ?: ""), resolved(parameter["schema"]), "path.$key")
           .map { "$name: $it" }
+    }
+    for (parameter in allParameters.filter { it.str("in") == "header" }) {
+      val key = parameter.str("name")!!
+      val value = headers.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
+      if (value == null) {
+        if ((parameter["required"] as? JsonPrimitive)?.booleanOrNull == true) {
+          found += "$name: required header $key is missing"
+        }
+        continue
+      }
+      found +=
+        check(JsonPrimitive(value), resolved(parameter["schema"]), "header.$key").map {
+          "$name: $it"
+        }
     }
     val parameters = allParameters.filter { it.str("in") == "query" }
     for ((key, values) in query.toSortedMap()) {

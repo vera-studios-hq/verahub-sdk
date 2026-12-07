@@ -5,12 +5,12 @@
       "brand": {
         "name": "Alpenwerk",
         "logo": {
-          "url": "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp",
+          "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
           "width": 512,
           "height": 512
         },
         "logoWide": {
-          "url": "https://media.verahub.io/i/9b2e6c4a1f8d7e50.webp",
+          "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
           "width": 768,
           "height": 256
         }
@@ -21,17 +21,17 @@
       "description": "Alpenwerk stellt Wanderschuhe und Outdoor-Bekleidung für jedes Wetter her. Mit dem Gutschein sparst du auf das gesamte Schuhsortiment.",
       "images": {
         "wide": {
-          "url": "https://media.verahub.io/i/c3d9a7e1f5b2046e.webp",
+          "url": "https://media.verahub.io/images/fGH_6X4ZiMXozk-PAPp5jA.webp",
           "width": 1600,
           "height": 900
         },
         "square": {
-          "url": "https://media.verahub.io/i/e8a1f4c7b9d23605.webp",
+          "url": "https://media.verahub.io/images/y9VGMYZFPLNfdTjvFCEHZQ.webp",
           "width": 1080,
           "height": 1080
         },
         "tall": {
-          "url": "https://media.verahub.io/i/2a6f9d3c8e1b7054.webp",
+          "url": "https://media.verahub.io/images/_B7jPgQP2sqmrP5teJ6aXw.webp",
           "width": 1080,
           "height": 1440
         }
@@ -46,20 +46,25 @@
           "name": "Mode & Accessoires"
         }
       ],
-      "benefits": [
+      "coupons": [
         {
           "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-          "kind": "coupon",
-          "valueText": "25 %",
           "title": "25 % auf Wanderschuhe",
+          "valueText": "25 %",
           "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
-          "endsAt": "2027-03-31T21:59:59.000Z"
+          "endsAt": "2027-03-31T21:59:59.000Z",
+          "nextRevealAt": "2026-12-23T09:30:00.000Z",
+          "clickOut": {
+            "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+          }
         },
         {
           "id": "019a8f2e-6d21-7b53-9e2f-7a3c1d4b8e16",
-          "kind": "coupon",
+          "title": "10 % auf alles",
           "valueText": "10 %",
-          "title": "10 % auf alles"
+          "clickOut": {
+            "url": "https://go.verahub.de/c/Dh8iSZK7rqiLRGVHZ0tq5x3pTalKr4Ia"
+          }
         }
       ]
     }

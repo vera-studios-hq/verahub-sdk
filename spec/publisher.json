@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "VeraHub publisher API",
-    "description": "The API publishers' backends and apps call. Preview: it may still change, with notice, and a route whose feature is not built yet answers `501`.\n\nPaths under `/v1/me` answer browsers on any origin (CORS, without credentials), so apps in a web view can call them: they accept `Authorization`, `Content-Type`, `VeraHub-Client`, and `VeraHub-Expected-User` and expose `Retry-After` and `X-Request-Id`. Every other path sends no CORS headers, so an API key never works from a browser. A preflight (`OPTIONS`) anywhere under `/v1/me` answers `204` for the methods `GET`, `HEAD`, `PUT`, `PATCH`, `POST`, and `DELETE`, cacheable for 7200 seconds (browsers cap it lower). Every response under `/v1/me` belongs to one user and carries `Cache-Control: private, no-store`.\n\nEvery response carries `X-Request-Id`, preflights and unreadable bodies included; only a request whose URL cannot be decoded is refused with `400` before it gets one. The id is the `X-Request-Id` the request sent, when it is 1 to 128 letters, digits, `_`, `.`, `:`, or `-`, and a new id otherwise. Browsers cannot send it: it is not an allowed CORS header. Quote it when reporting a problem.\n\nA request with a body field or a query parameter its operation does not define is refused with `400` `request-invalid`; request schemas say so with `additionalProperties: false`. Responses may gain fields: ignore those you do not know. An optional field without a value is left out, in requests and responses, never sent as `null`.\n\nRequests are rate-limited: per API key on paths outside `/v1/me`, per user on paths under it, with lower limits of their own for `POST /v1/user-tokens` (per publisher app) and reveals (per user). A request whose credential is refused counts against its address, never against a valid credential sent from there; over that limit, a refused credential is answered `429` instead of `401`, so check the key or token. Over a limit, a request gets `429` `rate-limited` with `Retry-After` in seconds. The limits are not part of the compatibility promise.",
+    "description": "The API publishers' backends and apps call. Preview: it may still change, with notice, and a route whose feature is not built yet answers `501`.\n\nPaths under `/v1/me` answer browsers on any origin (CORS, without credentials), so apps in a web view can call them: they accept `Authorization`, `Content-Type`, `VeraHub-Client`, `VeraHub-Expected-User`, and `VeraHub-Benefit-Kinds` and expose `Retry-After` and `X-Request-Id`. Every other path sends no CORS headers, so an API key never works from a browser. A preflight (`OPTIONS`) anywhere under `/v1/me` answers `204` for the methods `GET`, `HEAD`, `PUT`, `PATCH`, `POST`, and `DELETE`, cacheable for 7200 seconds (browsers cap it lower). Every response under `/v1/me` belongs to one user and carries `Cache-Control: private, no-store`.\n\nVeraHub assigns every request an id and returns it in `X-Request-Id` on every response, preflights and unreadable bodies included, and in a problem's `requestId`; only a request whose URL cannot be decoded is refused with `400` before it gets one. Log it next to your own request id, and quote it when reporting a problem.\n\nA request with a body field or a query parameter its operation does not define is refused with `400` `request-invalid`; request schemas say so with `additionalProperties: false`. Responses may gain fields: ignore those you do not know. An optional field without a value is left out, in requests and responses, never sent as `null`.\n\nRequests are rate-limited: per API key on paths outside `/v1/me`, per user on paths under it, with lower limits of their own for `POST /v1/user-tokens` (per publisher app) and reveals (per user). A request whose credential is refused counts against its address, never against a valid credential sent from there; over that limit, a refused credential is answered `429` instead of `401`, so check the key or token. Over a limit, a request gets `429` `rate-limited` with `Retry-After` in seconds. The limits are not part of the compatibility promise.",
     "version": "1"
   },
   "servers": [
     {
-      "url": "https://publisher-api.sandbox.verahub.io"
+      "url": "https://publisher-api.dev.verahub.io"
     }
   ],
   "security": [
@@ -47,6 +47,15 @@
                   "expiresIn": 3600
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "The response holds a credential; no cache keeps it.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
             }
           },
           "400": {
@@ -69,6 +78,14 @@
           },
           "401": {
             "description": "Unauthorized: `publisher-api-key-invalid`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -192,6 +209,14 @@
           },
           "401": {
             "description": "Unauthorized: `publisher-api-key-invalid`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -260,7 +285,7 @@
             }
           }
         },
-        "summary": "Delete a user: their tokens stop working at once, and a later token request creates a new user without holdings or consent. Answers 204 whether or not the user existed"
+        "summary": "Delete a user: their tokens stop working at once, and a later token request creates a new user without coupon codes or consent. Answers 204 whether or not the user existed"
       }
     },
     "/v1/me/consent": {
@@ -309,6 +334,17 @@
           },
           "401": {
             "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -325,11 +361,6 @@
                     "$ref": "#/components/examples/user-not-found"
                   }
                 }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
               }
             }
           },
@@ -411,6 +442,9 @@
           },
           {
             "$ref": "#/components/parameters/VeraHubExpectedUser"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubBenefitKinds"
           }
         ],
         "security": [
@@ -481,6 +515,17 @@
           },
           "401": {
             "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -497,11 +542,6 @@
                     "$ref": "#/components/examples/user-not-found"
                   }
                 }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
               }
             }
           },
@@ -623,6 +663,9 @@
           },
           {
             "$ref": "#/components/parameters/VeraHubExpectedUser"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubBenefitKinds"
           }
         ],
         "security": [
@@ -632,12 +675,587 @@
         ]
       }
     },
-    "/v1/me/benefits/{benefitId}/reveal": {
+    "/v1/me/coupon-codes": {
       "post": {
-        "operationId": "revealBenefit",
+        "operationId": "revealCoupon",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevealCouponRequest"
+              },
+              "example": {
+                "couponId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+                "feedId": "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The user holds a code of this coupon that blocks a new one: held for good, or the latest while they wait for a new one (`coupon.nextRevealAt`). Also the answer to a retry after a lost `201`, so handle both alike.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponCode"
+                },
+                "example": {
+                  "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+                  "code": "ALPEN-7K4Q-92XD",
+                  "revealedAt": "2026-11-23T09:30:00.000Z",
+                  "expiresAt": "2027-03-31T21:59:59.000Z",
+                  "expired": false,
+                  "clickOut": {
+                    "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+                  },
+                  "coupon": {
+                    "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+                    "title": "25 % auf Wanderschuhe",
+                    "valueText": "25 %",
+                    "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+                    "endsAt": "2027-03-31T21:59:59.000Z",
+                    "nextRevealAt": "2026-12-23T09:30:00.000Z"
+                  },
+                  "offer": {
+                    "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+                    "listed": true,
+                    "brand": {
+                      "name": "Alpenwerk",
+                      "logo": {
+                        "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+                        "width": 512,
+                        "height": 512
+                      },
+                      "logoWide": {
+                        "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+                        "width": 768,
+                        "height": 256
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "201": {
+            "description": "The user got a new coupon code now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponCode"
+                },
+                "example": {
+                  "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+                  "code": "ALPEN-7K4Q-92XD",
+                  "revealedAt": "2026-11-23T09:30:00.000Z",
+                  "expiresAt": "2027-03-31T21:59:59.000Z",
+                  "expired": false,
+                  "clickOut": {
+                    "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+                  },
+                  "coupon": {
+                    "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+                    "title": "25 % auf Wanderschuhe",
+                    "valueText": "25 %",
+                    "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+                    "endsAt": "2027-03-31T21:59:59.000Z",
+                    "nextRevealAt": "2026-12-23T09:30:00.000Z"
+                  },
+                  "offer": {
+                    "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+                    "listed": true,
+                    "brand": {
+                      "name": "Alpenwerk",
+                      "logo": {
+                        "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+                        "width": 512,
+                        "height": 512
+                      },
+                      "logoWide": {
+                        "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+                        "width": 768,
+                        "height": 256
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: `request-invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "request-invalid": {
+                    "$ref": "#/components/examples/request-invalid"
+                  },
+                  "body-not-json": {
+                    "$ref": "#/components/examples/body-not-json"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "user-token-expired": {
+                    "$ref": "#/components/examples/user-token-expired"
+                  },
+                  "user-token-invalid": {
+                    "$ref": "#/components/examples/user-token-invalid"
+                  },
+                  "user-not-found": {
+                    "$ref": "#/components/examples/user-not-found"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: `user-mismatch`, `sdk-unsupported`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "user-mismatch": {
+                    "$ref": "#/components/examples/user-mismatch"
+                  },
+                  "sdk-unsupported": {
+                    "$ref": "#/components/examples/sdk-unsupported"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: `sold-out`, `quota-reached`, `not-available`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "sold-out": {
+                    "$ref": "#/components/examples/sold-out"
+                  },
+                  "quota-reached": {
+                    "$ref": "#/components/examples/quota-reached"
+                  },
+                  "not-available": {
+                    "$ref": "#/components/examples/not-available"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "body-too-large": {
+                    "$ref": "#/components/examples/body-too-large"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "body-charset-unsupported": {
+                    "$ref": "#/components/examples/body-charset-unsupported"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity: `coupon-not-found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "coupon-not-found": {
+                    "$ref": "#/components/examples/coupon-not-found"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests: `rate-limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "rate-limited": {
+                    "$ref": "#/components/examples/rate-limited"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "internal-server-error": {
+                    "$ref": "#/components/examples/internal-server-error"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          }
+        },
+        "summary": "Reveal a coupon for the user: 201 with a new coupon code, or 200 with the code they hold while it blocks a new one. Post only when the user asks for a code; to show one, read it. Safe to retry, also from another device: a repeated request never hands out a second code",
         "parameters": [
           {
-            "name": "benefitId",
+            "$ref": "#/components/parameters/VeraHubClient"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubExpectedUser"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubBenefitKinds"
+          }
+        ],
+        "security": [
+          {
+            "userToken": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "listCouponCodes",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Items per page, 1 to 100.",
+            "schema": {
+              "default": 50,
+              "description": "Items per page, 1 to 100.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The previous page's `nextCursor`, to fetch the page after it; absent for the first page.",
+            "schema": {
+              "description": "The previous page's `nextCursor`, to fetch the page after it; absent for the first page.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubClient"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubExpectedUser"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubBenefitKinds"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponCodeList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+                      "code": "ALPEN-7K4Q-92XD",
+                      "revealedAt": "2026-11-23T09:30:00.000Z",
+                      "expiresAt": "2027-03-31T21:59:59.000Z",
+                      "expired": false,
+                      "clickOut": {
+                        "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+                      },
+                      "coupon": {
+                        "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+                        "title": "25 % auf Wanderschuhe",
+                        "valueText": "25 %",
+                        "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+                        "endsAt": "2027-03-31T21:59:59.000Z",
+                        "nextRevealAt": "2026-12-23T09:30:00.000Z"
+                      },
+                      "offer": {
+                        "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+                        "listed": true,
+                        "brand": {
+                          "name": "Alpenwerk",
+                          "logo": {
+                            "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+                            "width": 512,
+                            "height": 512
+                          },
+                          "logoWide": {
+                            "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+                            "width": 768,
+                            "height": 256
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: `request-invalid`, `cursor-invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "request-invalid": {
+                    "$ref": "#/components/examples/request-invalid"
+                  },
+                  "cursor-invalid": {
+                    "$ref": "#/components/examples/cursor-invalid"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "user-token-expired": {
+                    "$ref": "#/components/examples/user-token-expired"
+                  },
+                  "user-token-invalid": {
+                    "$ref": "#/components/examples/user-token-invalid"
+                  },
+                  "user-not-found": {
+                    "$ref": "#/components/examples/user-not-found"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: `user-mismatch`, `sdk-unsupported`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "user-mismatch": {
+                    "$ref": "#/components/examples/user-mismatch"
+                  },
+                  "sdk-unsupported": {
+                    "$ref": "#/components/examples/sdk-unsupported"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests: `rate-limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "rate-limited": {
+                    "$ref": "#/components/examples/rate-limited"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                },
+                "examples": {
+                  "internal-server-error": {
+                    "$ref": "#/components/examples/internal-server-error"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            }
+          }
+        },
+        "summary": "List the user's coupon codes, newest first, expired ones included: also those from offers that are no longer listed",
+        "security": [
+          {
+            "userToken": []
+          }
+        ]
+      }
+    },
+    "/v1/me/coupon-codes/{couponCodeId}": {
+      "get": {
+        "operationId": "getCouponCode",
+        "parameters": [
+          {
+            "name": "couponCodeId",
             "required": true,
             "in": "path",
             "schema": {
@@ -651,6 +1269,9 @@
           },
           {
             "$ref": "#/components/parameters/VeraHubExpectedUser"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubBenefitKinds"
           }
         ],
         "responses": {
@@ -659,26 +1280,42 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RevealResult"
+                  "$ref": "#/components/schemas/CouponCode"
                 },
                 "example": {
-                  "outcome": "allocated",
-                  "holding": {
-                    "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
-                    "kind": "coupon",
-                    "benefitId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-                    "offerId": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-                    "heldAt": "2026-11-23T09:30:00.000Z",
-                    "expiresAt": "2027-03-31T21:59:59.000Z",
-                    "expired": false,
-                    "clickOut": {
-                      "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
-                    },
-                    "coupon": {
-                      "code": "ALPEN-7K4Q-92XD"
-                    }
+                  "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+                  "code": "ALPEN-7K4Q-92XD",
+                  "revealedAt": "2026-11-23T09:30:00.000Z",
+                  "expiresAt": "2027-03-31T21:59:59.000Z",
+                  "expired": false,
+                  "clickOut": {
+                    "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
                   },
-                  "nextRevealAt": "2026-12-23T09:30:00.000Z"
+                  "coupon": {
+                    "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+                    "title": "25 % auf Wanderschuhe",
+                    "valueText": "25 %",
+                    "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+                    "endsAt": "2027-03-31T21:59:59.000Z",
+                    "nextRevealAt": "2026-12-23T09:30:00.000Z"
+                  },
+                  "offer": {
+                    "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+                    "listed": true,
+                    "brand": {
+                      "name": "Alpenwerk",
+                      "logo": {
+                        "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+                        "width": 512,
+                        "height": 512
+                      },
+                      "logoWide": {
+                        "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+                        "width": 768,
+                        "height": 256
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -710,6 +1347,17 @@
           },
           "401": {
             "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -726,11 +1374,6 @@
                     "$ref": "#/components/examples/user-not-found"
                   }
                 }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
               }
             }
           },
@@ -758,44 +1401,15 @@
             }
           },
           "404": {
-            "description": "Not Found: `benefit-not-found`.",
+            "description": "Not Found: `coupon-code-not-found`.",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 },
                 "examples": {
-                  "benefit-not-found": {
-                    "$ref": "#/components/examples/benefit-not-found"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict: `sold-out`, `quota-reached`, `not-available`, `user-limit-reached`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "sold-out": {
-                    "$ref": "#/components/examples/sold-out"
-                  },
-                  "quota-reached": {
-                    "$ref": "#/components/examples/quota-reached"
-                  },
-                  "not-available": {
-                    "$ref": "#/components/examples/not-available"
-                  },
-                  "user-limit-reached": {
-                    "$ref": "#/components/examples/user-limit-reached"
+                  "coupon-code-not-found": {
+                    "$ref": "#/components/examples/coupon-code-not-found"
                   }
                 }
               }
@@ -872,36 +1486,9 @@
                 "$ref": "#/components/headers/UserCacheControl"
               }
             }
-          },
-          "503": {
-            "description": "Service Unavailable: `temporarily-unavailable`.",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              },
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "temporarily-unavailable": {
-                    "$ref": "#/components/examples/temporarily-unavailable"
-                  }
-                }
-              }
-            }
           }
         },
-        "summary": "Reveal a coupon for the user: returns their code, the same one again when they already hold it. Safe to retry: until nextRevealAt, a repeated request never hands out a second code",
+        "summary": "Get one of the user's coupon codes",
         "security": [
           {
             "userToken": []
@@ -913,23 +1500,6 @@
       "get": {
         "operationId": "listOffers",
         "parameters": [
-          {
-            "name": "benefitKinds",
-            "required": true,
-            "in": "query",
-            "description": "The benefit kinds your app can show, repeated for several (`benefitKinds=coupon`). Required: only these kinds are returned, and lists and counts are computed from them, so a kind added later never reaches an app that was not built for it. A kind the API does not know is refused.",
-            "schema": {
-              "description": "The benefit kinds your app can show, repeated for several (`benefitKinds=coupon`). Required: only these kinds are returned, and lists and counts are computed from them, so a kind added later never reaches an app that was not built for it. A kind the API does not know is refused.",
-              "minItems": 1,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "coupon"
-                ]
-              }
-            }
-          },
           {
             "name": "category",
             "required": false,
@@ -972,6 +1542,9 @@
           },
           {
             "$ref": "#/components/parameters/VeraHubExpectedUser"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubBenefitKinds"
           }
         ],
         "responses": {
@@ -989,12 +1562,12 @@
                       "brand": {
                         "name": "Alpenwerk",
                         "logo": {
-                          "url": "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp",
+                          "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
                           "width": 512,
                           "height": 512
                         },
                         "logoWide": {
-                          "url": "https://media.verahub.io/i/9b2e6c4a1f8d7e50.webp",
+                          "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
                           "width": 768,
                           "height": 256
                         }
@@ -1005,17 +1578,17 @@
                       "description": "Alpenwerk stellt Wanderschuhe und Outdoor-Bekleidung für jedes Wetter her. Mit dem Gutschein sparst du auf das gesamte Schuhsortiment.",
                       "images": {
                         "wide": {
-                          "url": "https://media.verahub.io/i/c3d9a7e1f5b2046e.webp",
+                          "url": "https://media.verahub.io/images/fGH_6X4ZiMXozk-PAPp5jA.webp",
                           "width": 1600,
                           "height": 900
                         },
                         "square": {
-                          "url": "https://media.verahub.io/i/e8a1f4c7b9d23605.webp",
+                          "url": "https://media.verahub.io/images/y9VGMYZFPLNfdTjvFCEHZQ.webp",
                           "width": 1080,
                           "height": 1080
                         },
                         "tall": {
-                          "url": "https://media.verahub.io/i/2a6f9d3c8e1b7054.webp",
+                          "url": "https://media.verahub.io/images/_B7jPgQP2sqmrP5teJ6aXw.webp",
                           "width": 1080,
                           "height": 1440
                         }
@@ -1030,20 +1603,25 @@
                           "name": "Mode & Accessoires"
                         }
                       ],
-                      "benefits": [
+                      "coupons": [
                         {
                           "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-                          "kind": "coupon",
-                          "valueText": "25 %",
                           "title": "25 % auf Wanderschuhe",
+                          "valueText": "25 %",
                           "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
-                          "endsAt": "2027-03-31T21:59:59.000Z"
+                          "endsAt": "2027-03-31T21:59:59.000Z",
+                          "nextRevealAt": "2026-12-23T09:30:00.000Z",
+                          "clickOut": {
+                            "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+                          }
                         },
                         {
                           "id": "019a8f2e-6d21-7b53-9e2f-7a3c1d4b8e16",
-                          "kind": "coupon",
+                          "title": "10 % auf alles",
                           "valueText": "10 %",
-                          "title": "10 % auf alles"
+                          "clickOut": {
+                            "url": "https://go.verahub.de/c/Dh8iSZK7rqiLRGVHZ0tq5x3pTalKr4Ia"
+                          }
                         }
                       ]
                     }
@@ -1084,6 +1662,17 @@
           },
           "401": {
             "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1100,11 +1689,6 @@
                     "$ref": "#/components/examples/user-not-found"
                   }
                 }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
               }
             }
           },
@@ -1179,7 +1763,7 @@
             }
           }
         },
-        "summary": "List the offers for the user, in VeraHub's order: every offer with at least one benefit of the requested kinds that the user can get now",
+        "summary": "List the offers for the user, in VeraHub's order: every offer with something of the stated kinds that the user can get now, each with its coupons",
         "security": [
           {
             "userToken": []
@@ -1202,29 +1786,12 @@
             }
           },
           {
-            "name": "benefitKinds",
-            "required": true,
-            "in": "query",
-            "description": "The benefit kinds your app can show, repeated for several (`benefitKinds=coupon`). Required: only these kinds are returned, and lists and counts are computed from them, so a kind added later never reaches an app that was not built for it. A kind the API does not know is refused.",
-            "schema": {
-              "description": "The benefit kinds your app can show, repeated for several (`benefitKinds=coupon`). Required: only these kinds are returned, and lists and counts are computed from them, so a kind added later never reaches an app that was not built for it. A kind the API does not know is refused.",
-              "minItems": 1,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "coupon"
-                ]
-              }
-            }
-          },
-          {
             "name": "feedId",
             "required": false,
             "in": "query",
-            "description": "The `feedId` of the list the user opened the offer from, when they did. Pass it as the list returned it; one that is too old or not this user's is ignored, never refused.",
+            "description": "The `feedId` of the list the user opened the offer from, when they did, so taps on its links count for that feed load. Pass it as the list returned it; one that is too old or not this user's is ignored, never refused.",
             "schema": {
-              "description": "The `feedId` of the list the user opened the offer from, when they did. Pass it as the list returned it; one that is too old or not this user's is ignored, never refused.",
+              "description": "The `feedId` of the list the user opened the offer from, when they did, so taps on its links count for that feed load. Pass it as the list returned it; one that is too old or not this user's is ignored, never refused.",
               "type": "string",
               "maxLength": 64
             }
@@ -1234,6 +1801,9 @@
           },
           {
             "$ref": "#/components/parameters/VeraHubExpectedUser"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubBenefitKinds"
           }
         ],
         "responses": {
@@ -1245,127 +1815,109 @@
                   "$ref": "#/components/schemas/OfferDetail"
                 },
                 "example": {
-                  "offer": {
-                    "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-                    "brand": {
-                      "name": "Alpenwerk",
-                      "logo": {
-                        "url": "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp",
-                        "width": 512,
-                        "height": 512
-                      },
-                      "logoWide": {
-                        "url": "https://media.verahub.io/i/9b2e6c4a1f8d7e50.webp",
-                        "width": 768,
-                        "height": 256
-                      }
+                  "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+                  "brand": {
+                    "name": "Alpenwerk",
+                    "logo": {
+                      "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+                      "width": 512,
+                      "height": 512
                     },
-                    "valueText": "bis zu 25 %",
-                    "title": "25 % auf Wanderschuhe",
-                    "subline": "Für die ganze Familie",
-                    "description": "Alpenwerk stellt Wanderschuhe und Outdoor-Bekleidung für jedes Wetter her. Mit dem Gutschein sparst du auf das gesamte Schuhsortiment.",
-                    "images": {
-                      "wide": {
-                        "url": "https://media.verahub.io/i/c3d9a7e1f5b2046e.webp",
-                        "width": 1600,
-                        "height": 900
-                      },
-                      "square": {
-                        "url": "https://media.verahub.io/i/e8a1f4c7b9d23605.webp",
-                        "width": 1080,
-                        "height": 1080
-                      },
-                      "tall": {
-                        "url": "https://media.verahub.io/i/2a6f9d3c8e1b7054.webp",
-                        "width": 1080,
-                        "height": 1440
-                      }
-                    },
-                    "categories": [
-                      {
-                        "key": "sports-outdoors",
-                        "name": "Sport & Outdoor"
-                      },
-                      {
-                        "key": "fashion",
-                        "name": "Mode & Accessoires"
-                      }
-                    ],
-                    "benefits": [
-                      {
-                        "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-                        "kind": "coupon",
-                        "valueText": "25 %",
-                        "title": "25 % auf Wanderschuhe",
-                        "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
-                        "endsAt": "2027-03-31T21:59:59.000Z"
-                      },
-                      {
-                        "id": "019a8f2e-6d21-7b53-9e2f-7a3c1d4b8e16",
-                        "kind": "coupon",
-                        "valueText": "10 %",
-                        "title": "10 % auf alles"
-                      }
-                    ]
+                    "logoWide": {
+                      "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+                      "width": 768,
+                      "height": 256
+                    }
                   },
-                  "user": {
-                    "benefits": [
-                      {
-                        "benefitId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-                        "nextRevealAt": "2026-12-23T09:30:00.000Z",
-                        "clickOut": {
-                          "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
-                        }
+                  "valueText": "bis zu 25 %",
+                  "title": "25 % auf Wanderschuhe",
+                  "subline": "Für die ganze Familie",
+                  "description": "Alpenwerk stellt Wanderschuhe und Outdoor-Bekleidung für jedes Wetter her. Mit dem Gutschein sparst du auf das gesamte Schuhsortiment.",
+                  "images": {
+                    "wide": {
+                      "url": "https://media.verahub.io/images/fGH_6X4ZiMXozk-PAPp5jA.webp",
+                      "width": 1600,
+                      "height": 900
+                    },
+                    "square": {
+                      "url": "https://media.verahub.io/images/y9VGMYZFPLNfdTjvFCEHZQ.webp",
+                      "width": 1080,
+                      "height": 1080
+                    },
+                    "tall": {
+                      "url": "https://media.verahub.io/images/_B7jPgQP2sqmrP5teJ6aXw.webp",
+                      "width": 1080,
+                      "height": 1440
+                    }
+                  },
+                  "categories": [
+                    {
+                      "key": "sports-outdoors",
+                      "name": "Sport & Outdoor"
+                    },
+                    {
+                      "key": "fashion",
+                      "name": "Mode & Accessoires"
+                    }
+                  ],
+                  "coupons": [
+                    {
+                      "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+                      "title": "25 % auf Wanderschuhe",
+                      "valueText": "25 %",
+                      "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+                      "endsAt": "2027-03-31T21:59:59.000Z",
+                      "nextRevealAt": "2026-12-23T09:30:00.000Z",
+                      "clickOut": {
+                        "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+                      }
+                    },
+                    {
+                      "id": "019a8f2e-6d21-7b53-9e2f-7a3c1d4b8e16",
+                      "title": "10 % auf alles",
+                      "valueText": "10 %",
+                      "clickOut": {
+                        "url": "https://go.verahub.de/c/Dh8iSZK7rqiLRGVHZ0tq5x3pTalKr4Ia"
+                      }
+                    }
+                  ],
+                  "couponCodes": [
+                    {
+                      "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+                      "code": "ALPEN-7K4Q-92XD",
+                      "revealedAt": "2026-11-23T09:30:00.000Z",
+                      "expiresAt": "2027-03-31T21:59:59.000Z",
+                      "expired": false,
+                      "clickOut": {
+                        "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
                       },
-                      {
-                        "benefitId": "019a8f2e-6d21-7b53-9e2f-7a3c1d4b8e16",
-                        "clickOut": {
-                          "url": "https://go.verahub.de/c/Dh8iSZK7rqiLRGVHZ0tq5x3pTalKr4Ia"
-                        }
-                      }
-                    ],
-                    "holdings": [
-                      {
-                        "holding": {
-                          "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
-                          "kind": "coupon",
-                          "benefitId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-                          "offerId": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-                          "heldAt": "2026-11-23T09:30:00.000Z",
-                          "expiresAt": "2027-03-31T21:59:59.000Z",
-                          "expired": false,
-                          "clickOut": {
-                            "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+                      "coupon": {
+                        "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+                        "title": "25 % auf Wanderschuhe",
+                        "valueText": "25 %",
+                        "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+                        "endsAt": "2027-03-31T21:59:59.000Z",
+                        "nextRevealAt": "2026-12-23T09:30:00.000Z"
+                      },
+                      "offer": {
+                        "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+                        "listed": true,
+                        "brand": {
+                          "name": "Alpenwerk",
+                          "logo": {
+                            "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+                            "width": 512,
+                            "height": 512
                           },
-                          "coupon": {
-                            "code": "ALPEN-7K4Q-92XD"
-                          }
-                        },
-                        "benefit": {
-                          "valueText": "25 %",
-                          "title": "25 % auf Wanderschuhe",
-                          "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar."
-                        },
-                        "offer": {
-                          "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-                          "listed": true,
-                          "brand": {
-                            "name": "Alpenwerk",
-                            "logo": {
-                              "url": "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp",
-                              "width": 512,
-                              "height": 512
-                            },
-                            "logoWide": {
-                              "url": "https://media.verahub.io/i/9b2e6c4a1f8d7e50.webp",
-                              "width": 768,
-                              "height": 256
-                            }
+                          "logoWide": {
+                            "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+                            "width": 768,
+                            "height": 256
                           }
                         }
                       }
-                    ]
-                  }
+                    }
+                  ]
                 }
               }
             },
@@ -1397,6 +1949,17 @@
           },
           "401": {
             "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1413,11 +1976,6 @@
                     "$ref": "#/components/examples/user-not-found"
                   }
                 }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
               }
             }
           },
@@ -1532,7 +2090,7 @@
             }
           }
         },
-        "summary": "Get one listed offer and, beside it, what belongs to the user: when each benefit can be revealed, where a tap leads, and what they hold from it",
+        "summary": "Get one listed offer, in the shape of the list, with the coupon codes the user holds from it",
         "security": [
           {
             "userToken": []
@@ -1543,31 +2101,6 @@
     "/v1/me/categories": {
       "get": {
         "operationId": "listCategories",
-        "parameters": [
-          {
-            "name": "benefitKinds",
-            "required": true,
-            "in": "query",
-            "description": "The benefit kinds your app can show, repeated for several (`benefitKinds=coupon`). Required: only these kinds are returned, and lists and counts are computed from them, so a kind added later never reaches an app that was not built for it. A kind the API does not know is refused.",
-            "schema": {
-              "description": "The benefit kinds your app can show, repeated for several (`benefitKinds=coupon`). Required: only these kinds are returned, and lists and counts are computed from them, so a kind added later never reaches an app that was not built for it. A kind the API does not know is refused.",
-              "minItems": 1,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "coupon"
-                ]
-              }
-            }
-          },
-          {
-            "$ref": "#/components/parameters/VeraHubClient"
-          },
-          {
-            "$ref": "#/components/parameters/VeraHubExpectedUser"
-          }
-        ],
         "responses": {
           "200": {
             "description": "",
@@ -1670,6 +2203,17 @@
           },
           "401": {
             "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1686,11 +2230,6 @@
                     "$ref": "#/components/examples/user-not-found"
                   }
                 }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
               }
             }
           },
@@ -1766,246 +2305,17 @@
           }
         },
         "summary": "List every category in VeraHub's fixed order, each with the number of offers listed in it for the user, also when it is 0",
-        "security": [
-          {
-            "userToken": []
-          }
-        ]
-      }
-    },
-    "/v1/me/holdings": {
-      "get": {
-        "operationId": "listHoldings",
         "parameters": [
-          {
-            "name": "benefitKinds",
-            "required": true,
-            "in": "query",
-            "description": "The benefit kinds your app can show, repeated for several (`benefitKinds=coupon`). Required: only these kinds are returned, and lists and counts are computed from them, so a kind added later never reaches an app that was not built for it. A kind the API does not know is refused.",
-            "schema": {
-              "description": "The benefit kinds your app can show, repeated for several (`benefitKinds=coupon`). Required: only these kinds are returned, and lists and counts are computed from them, so a kind added later never reaches an app that was not built for it. A kind the API does not know is refused.",
-              "minItems": 1,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "coupon"
-                ]
-              }
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "description": "Items per page, 1 to 100.",
-            "schema": {
-              "default": 50,
-              "description": "Items per page, 1 to 100.",
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          {
-            "name": "cursor",
-            "required": false,
-            "in": "query",
-            "description": "The previous page's `nextCursor`, to fetch the page after it; absent for the first page.",
-            "schema": {
-              "description": "The previous page's `nextCursor`, to fetch the page after it; absent for the first page.",
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1024
-            }
-          },
           {
             "$ref": "#/components/parameters/VeraHubClient"
           },
           {
             "$ref": "#/components/parameters/VeraHubExpectedUser"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubBenefitKinds"
           }
         ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HoldingList"
-                },
-                "example": {
-                  "items": [
-                    {
-                      "holding": {
-                        "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
-                        "kind": "coupon",
-                        "benefitId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-                        "offerId": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-                        "heldAt": "2026-11-23T09:30:00.000Z",
-                        "expiresAt": "2027-03-31T21:59:59.000Z",
-                        "expired": false,
-                        "clickOut": {
-                          "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
-                        },
-                        "coupon": {
-                          "code": "ALPEN-7K4Q-92XD"
-                        }
-                      },
-                      "benefit": {
-                        "valueText": "25 %",
-                        "title": "25 % auf Wanderschuhe",
-                        "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar."
-                      },
-                      "offer": {
-                        "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-                        "listed": true,
-                        "brand": {
-                          "name": "Alpenwerk",
-                          "logo": {
-                            "url": "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp",
-                            "width": 512,
-                            "height": 512
-                          },
-                          "logoWide": {
-                            "url": "https://media.verahub.io/i/9b2e6c4a1f8d7e50.webp",
-                            "width": 768,
-                            "height": 256
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request: `request-invalid`, `cursor-invalid`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "request-invalid": {
-                    "$ref": "#/components/examples/request-invalid"
-                  },
-                  "cursor-invalid": {
-                    "$ref": "#/components/examples/cursor-invalid"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "user-token-expired": {
-                    "$ref": "#/components/examples/user-token-expired"
-                  },
-                  "user-token-invalid": {
-                    "$ref": "#/components/examples/user-token-invalid"
-                  },
-                  "user-not-found": {
-                    "$ref": "#/components/examples/user-not-found"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden: `user-mismatch`, `sdk-unsupported`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "user-mismatch": {
-                    "$ref": "#/components/examples/user-mismatch"
-                  },
-                  "sdk-unsupported": {
-                    "$ref": "#/components/examples/sdk-unsupported"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests: `rate-limited`.",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              },
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "rate-limited": {
-                    "$ref": "#/components/examples/rate-limited"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                },
-                "examples": {
-                  "internal-server-error": {
-                    "$ref": "#/components/examples/internal-server-error"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
-              }
-            }
-          }
-        },
-        "summary": "List what the user holds, newest first, expired holdings included: the only way to codes from offers that are no longer listed",
         "security": [
           {
             "userToken": []
@@ -2015,6 +2325,7 @@
     },
     "/v1/me/events": {
       "post": {
+        "description": "`204` means the batch was received, not that each event counts. Without the user's `analytics` consent, nothing is stored. An event with a name the API does not know is dropped; so are a known event whose properties are missing or invalid or do not match what VeraHub issued (a `feedId` that is not the user's or is older than 24 hours), and an event that occurred more than 7 days before `sentAt`. The other events of the batch are kept. Properties an event does not define are ignored, and the event is kept. An event sent twice counts once.",
         "operationId": "sendEvents",
         "requestBody": {
           "required": true,
@@ -2074,6 +2385,17 @@
           },
           "401": {
             "description": "Unauthorized: `user-token-expired`, `user-token-invalid`, `user-not-found`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The scheme the credential takes: `Bearer`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/UserCacheControl"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2090,11 +2412,6 @@
                     "$ref": "#/components/examples/user-not-found"
                   }
                 }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/UserCacheControl"
               }
             }
           },
@@ -2216,6 +2533,9 @@
           },
           {
             "$ref": "#/components/parameters/VeraHubExpectedUser"
+          },
+          {
+            "$ref": "#/components/parameters/VeraHubBenefitKinds"
           }
         ],
         "security": [
@@ -2228,64 +2548,6 @@
   },
   "components": {
     "schemas": {
-      "Benefit": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "description": "The benefit kind. Fields specific to one kind, if it has any, sit in a part named after it.",
-            "x-extensible-enum": [
-              "coupon"
-            ]
-          },
-          "valueText": {
-            "type": "string",
-            "description": "The short value, up to 16 characters, e.g. \"25 %\"."
-          },
-          "title": {
-            "type": "string",
-            "description": "Up to 60 characters, e.g. \"25 % auf Wanderschuhe\"."
-          },
-          "conditions": {
-            "description": "What applies to it, up to 500 characters. Make it reachable before the user reveals the benefit.",
-            "type": "string"
-          },
-          "endsAt": {
-            "description": "When it can no longer be revealed; absent while no end is set.",
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "valueText",
-          "title"
-        ]
-      },
-      "BenefitForUser": {
-        "type": "object",
-        "properties": {
-          "benefitId": {
-            "type": "string"
-          },
-          "nextRevealAt": {
-            "description": "While a cooldown runs, when the user can reveal this benefit for a new code. Absent when a reveal answers at once: with a new holding, or with the one they hold for good.",
-            "type": "string",
-            "format": "date-time"
-          },
-          "clickOut": {
-            "$ref": "#/components/schemas/ClickOut",
-            "description": "Where a tap leads; always present for a coupon."
-          }
-        },
-        "required": [
-          "benefitId"
-        ]
-      },
       "Brand": {
         "type": "object",
         "properties": {
@@ -2324,7 +2586,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "The number of offers the offer list returns when the same caller filters by this category with the same `benefitKinds`; can be 0. Hide a category with a count of 0."
+            "description": "The number of offers the offer list returns when the same caller filters by this category with the same `VeraHub-Benefit-Kinds`; can be 0. Hide a category with a count of 0."
           }
         },
         "required": [
@@ -2394,7 +2656,7 @@
               "type": "string",
               "pattern": "^(?:[\\s\\S]{0,8}|(?:[^_]|_[^_]|__[^p]|__p[^r]|__pr[^o]|__pro[^t]|__prot[^o]|__proto[^_]|__proto_[^_]|__proto__[\\s\\S])[\\s\\S]*)$"
             },
-            "description": "The event's properties, by its name; string values."
+            "description": "The event's properties, by its name; string values. Send only the properties an event documents; others are ignored."
           }
         },
         "required": [
@@ -2425,6 +2687,165 @@
         "required": [
           "analytics",
           "personalisation"
+        ]
+      },
+      "Coupon": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "Up to 60 characters, e.g. \"25 % auf Wanderschuhe\"."
+          },
+          "valueText": {
+            "type": "string",
+            "description": "The short value, up to 16 characters, e.g. \"25 %\"."
+          },
+          "conditions": {
+            "description": "What applies to it, up to 500 characters. Make it reachable before the user reveals the coupon.",
+            "type": "string"
+          },
+          "endsAt": {
+            "description": "When it can no longer be revealed; absent while no end is set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextRevealAt": {
+            "description": "While the user waits for a new code: when a reveal hands out one. Until then a reveal answers with the code they hold. Absent when a reveal answers at once: with a new code, or with the one they hold for good.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "clickOut": {
+            "$ref": "#/components/schemas/ClickOut",
+            "description": "Where a tap on the coupon leads."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "valueText",
+          "clickOut"
+        ]
+      },
+      "CouponCode": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "The code to enter at the brand's checkout. Show it unaltered. A code for everyone can be corrected later, and every holder then gets the corrected one."
+          },
+          "revealedAt": {
+            "description": "When the user got it.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "description": "When it stops working at the brand's shop; absent if it never does.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "Whether `expiresAt` has passed. Expired codes stay listed; show them apart or hide them if you like."
+          },
+          "clickOut": {
+            "$ref": "#/components/schemas/ClickOut",
+            "description": "Where a tap leads: the coupon's shop."
+          },
+          "coupon": {
+            "$ref": "#/components/schemas/CouponCodeCoupon",
+            "description": "The coupon the code came from, with its texts as they are now, also once it is no longer on its offer."
+          },
+          "offer": {
+            "$ref": "#/components/schemas/CouponCodeOffer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "revealedAt",
+          "expired",
+          "clickOut",
+          "coupon",
+          "offer"
+        ]
+      },
+      "CouponCodeCoupon": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "Up to 60 characters, e.g. \"25 % auf Wanderschuhe\"."
+          },
+          "valueText": {
+            "type": "string",
+            "description": "The short value, up to 16 characters, e.g. \"25 %\"."
+          },
+          "conditions": {
+            "description": "What applies to it, up to 500 characters. Make it reachable before the user reveals the coupon.",
+            "type": "string"
+          },
+          "endsAt": {
+            "description": "When it can no longer be revealed; absent while no end is set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextRevealAt": {
+            "description": "While the user waits for a new code: when a reveal hands out one. Until then a reveal answers with the code they hold. Absent when a reveal answers at once: with a new code, or with the one they hold for good.",
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "valueText"
+        ]
+      },
+      "CouponCodeList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CouponCode"
+            }
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` for the next page; absent on the last page. Opaque: do not build or store it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CouponCodeOffer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "listed": {
+            "type": "boolean",
+            "description": "Whether the offer has a coupon the user can get now. An app that shows coupons can then open the offer's detail; otherwise the detail answers `404 offer-not-found`."
+          },
+          "brand": {
+            "$ref": "#/components/schemas/Brand"
+          }
+        },
+        "required": [
+          "id",
+          "listed",
+          "brand"
         ]
       },
       "CreateUserTokenRequest": {
@@ -2696,144 +3117,6 @@
         ],
         "additionalProperties": false
       },
-      "HeldBenefit": {
-        "type": "object",
-        "properties": {
-          "valueText": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "conditions": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "valueText",
-          "title"
-        ]
-      },
-      "HeldOffer": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "listed": {
-            "type": "boolean",
-            "description": "Whether the offer is listed for the user now, so its detail can be opened."
-          },
-          "brand": {
-            "$ref": "#/components/schemas/Brand"
-          }
-        },
-        "required": [
-          "id",
-          "listed",
-          "brand"
-        ]
-      },
-      "Holding": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "description": "The benefit kind, which names the part below that carries the rest.",
-            "x-extensible-enum": [
-              "coupon"
-            ]
-          },
-          "benefitId": {
-            "type": "string"
-          },
-          "offerId": {
-            "type": "string"
-          },
-          "heldAt": {
-            "description": "When the user received it.",
-            "type": "string",
-            "format": "date-time"
-          },
-          "expiresAt": {
-            "description": "When it stops working at the brand's shop; absent if it never does.",
-            "type": "string",
-            "format": "date-time"
-          },
-          "expired": {
-            "type": "boolean",
-            "description": "Whether `expiresAt` has passed. Expired holdings stay; hide them if you like."
-          },
-          "clickOut": {
-            "$ref": "#/components/schemas/ClickOut",
-            "description": "Where a tap leads; always present for a coupon."
-          },
-          "coupon": {
-            "$ref": "#/components/schemas/HoldingCoupon",
-            "description": "Present when `kind` is `coupon`."
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "benefitId",
-          "offerId",
-          "heldAt",
-          "expired"
-        ]
-      },
-      "HoldingCoupon": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "description": "The code to enter at the brand's checkout. Show it unaltered."
-          }
-        },
-        "required": [
-          "code"
-        ]
-      },
-      "HoldingEntry": {
-        "type": "object",
-        "properties": {
-          "holding": {
-            "$ref": "#/components/schemas/Holding"
-          },
-          "benefit": {
-            "$ref": "#/components/schemas/HeldBenefit"
-          },
-          "offer": {
-            "$ref": "#/components/schemas/HeldOffer"
-          }
-        },
-        "required": [
-          "holding",
-          "benefit",
-          "offer"
-        ]
-      },
-      "HoldingList": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HoldingEntry"
-            }
-          },
-          "nextCursor": {
-            "description": "Pass as `cursor` for the next page; absent on the last page. Opaque: do not build or store it.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "items"
-        ]
-      },
       "Image": {
         "type": "object",
         "properties": {
@@ -2899,13 +3182,12 @@
             },
             "description": "One to three, the offer's main category first."
           },
-          "benefits": {
-            "minItems": 1,
+          "coupons": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Benefit"
+              "$ref": "#/components/schemas/Coupon"
             },
-            "description": "Every benefit the user can get from the offer, of the requested kinds, in VeraHub's order."
+            "description": "Every coupon the user can get from the offer now, in VeraHub's order. Empty only when `VeraHub-Benefit-Kinds` does not state `coupon`, or the offer is listed for another kind it states."
           }
         },
         "required": [
@@ -2916,7 +3198,7 @@
           "description",
           "images",
           "categories",
-          "benefits"
+          "coupons"
         ],
         "description": "An offer's texts can differ per user and per request: do not cache them across users. Texts are German plain text."
       },
@@ -2942,42 +3224,68 @@
       "OfferDetail": {
         "type": "object",
         "properties": {
-          "offer": {
-            "$ref": "#/components/schemas/Offer",
-            "description": "The offer in the same shape as in the list."
+          "id": {
+            "type": "string"
           },
-          "user": {
-            "$ref": "#/components/schemas/OfferForUser",
-            "description": "What belongs to this user, kept apart from the offer."
+          "brand": {
+            "$ref": "#/components/schemas/Brand"
+          },
+          "valueText": {
+            "type": "string",
+            "description": "The short value, up to 16 characters, e.g. \"bis zu 25 %\"."
+          },
+          "title": {
+            "type": "string",
+            "description": "Up to 60 characters, e.g. \"25 % auf Wanderschuhe\"."
+          },
+          "subline": {
+            "description": "Up to 100 characters.",
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "Plain text, up to 600 characters."
+          },
+          "images": {
+            "$ref": "#/components/schemas/OfferImages",
+            "description": "One image in three ratios; use the one your layout needs."
+          },
+          "categories": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferCategory"
+            },
+            "description": "One to three, the offer's main category first."
+          },
+          "coupons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Coupon"
+            },
+            "description": "Every coupon the user can get from the offer now, in VeraHub's order. Empty only when `VeraHub-Benefit-Kinds` does not state `coupon`, or the offer is listed for another kind it states."
+          },
+          "couponCodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CouponCode"
+            },
+            "description": "The coupon codes the user holds from the offer, newest first, also from coupons no longer among `coupons`. Empty while the request does not state `coupon`."
           }
         },
         "required": [
-          "offer",
-          "user"
-        ]
-      },
-      "OfferForUser": {
-        "type": "object",
-        "properties": {
-          "benefits": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BenefitForUser"
-            },
-            "description": "One entry per benefit in `offer.benefits`: when the user can reveal it, and where a tap leads."
-          },
-          "holdings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HoldingEntry"
-            },
-            "description": "What the user holds from any of the offer's benefits, newest first, also from benefits no longer listed."
-          }
-        },
-        "required": [
-          "benefits",
-          "holdings"
-        ]
+          "id",
+          "brand",
+          "valueText",
+          "title",
+          "description",
+          "images",
+          "categories",
+          "coupons",
+          "couponCodes"
+        ],
+        "description": "An offer's texts can differ per user and per request: do not cache them across users. Texts are German plain text."
       },
       "OfferImages": {
         "type": "object",
@@ -3068,11 +3376,6 @@
             "items": {
               "$ref": "#/components/schemas/ProblemDetailsError"
             }
-          },
-          "nextRevealAt": {
-            "description": "When the user can reveal again; only on `user-limit-reached`.",
-            "type": "string",
-            "format": "date-time"
           }
         },
         "required": [
@@ -3114,31 +3417,25 @@
         ],
         "additionalProperties": false
       },
-      "RevealResult": {
+      "RevealCouponRequest": {
         "type": "object",
         "properties": {
-          "outcome": {
+          "couponId": {
             "type": "string",
-            "description": "`allocated`: the user received the holding now. `already-held`: they hold it already, and it is returned again. `cooldown`: they may get a new code only from `nextRevealAt`; the holding is their latest. Treat an outcome you do not know as a success: it comes with a holding.",
-            "x-extensible-enum": [
-              "allocated",
-              "already-held",
-              "cooldown"
-            ]
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The coupon's id, from an offer's `coupons`."
           },
-          "holding": {
-            "$ref": "#/components/schemas/Holding"
-          },
-          "nextRevealAt": {
-            "description": "When the user can reveal this benefit for a new code; absent when they never can (it is held for good).",
+          "feedId": {
+            "description": "The `feedId` of the list the user opened the offer from, when they did, so a tap on the code's link counts for that feed load. Pass it as the list returned it; one that is too old or not this user's is ignored, never refused.",
             "type": "string",
-            "format": "date-time"
+            "maxLength": 64
           }
         },
         "required": [
-          "outcome",
-          "holding"
-        ]
+          "couponId"
+        ],
+        "additionalProperties": false
       },
       "SendEventsRequest": {
         "type": "object",
@@ -3154,7 +3451,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ClientEvent"
-            }
+            },
+            "description": "1 to 100 events. The whole body may be at most 100 kB (`413` beyond); 100 `offerViewed` events take about 25 kB."
           }
         },
         "required": [
@@ -3240,6 +3538,17 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$"
         },
         "example": "u-48151623"
+      },
+      "VeraHubBenefitKinds": {
+        "name": "VeraHub-Benefit-Kinds",
+        "in": "header",
+        "required": true,
+        "description": "The benefit kinds your app's build can show, comma-separated (`coupon`). Required on every request with a user token: offers, their counts per category, and an offer's detail are computed from these kinds only, so a kind added later never reaches an app built before it. State the kinds your screens handle, not every kind the API knows. A request without it, with an empty one, or with a kind the API does not know is refused with `400` `request-invalid`, after the token is checked. The SDKs send what the app states when it creates the client.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[ \\t]*(?:coupon)[ \\t]*(?:,[ \\t]*(?:coupon)[ \\t]*)*$"
+        },
+        "example": "coupon"
       }
     },
     "headers": {
@@ -3252,16 +3561,6 @@
       }
     },
     "examples": {
-      "benefit-not-found": {
-        "summary": "No such benefit.",
-        "value": {
-          "type": "/problems/benefit-not-found",
-          "code": "benefit-not-found",
-          "title": "Not Found",
-          "status": 404,
-          "detail": "No such benefit."
-        }
-      },
       "body-charset-unsupported": {
         "summary": "unsupported charset \"LATIN1\"",
         "value": {
@@ -3289,6 +3588,26 @@
           "detail": "request entity too large"
         }
       },
+      "coupon-code-not-found": {
+        "summary": "This user has no such coupon code.",
+        "value": {
+          "type": "/problems/coupon-code-not-found",
+          "code": "coupon-code-not-found",
+          "title": "Not Found",
+          "status": 404,
+          "detail": "This user has no such coupon code."
+        }
+      },
+      "coupon-not-found": {
+        "summary": "No coupon has this id.",
+        "value": {
+          "type": "/problems/coupon-not-found",
+          "code": "coupon-not-found",
+          "title": "Unprocessable Entity",
+          "status": 422,
+          "detail": "No coupon has this id."
+        }
+      },
       "cursor-invalid": {
         "summary": "The cursor cannot continue this list; request the first page again.",
         "value": {
@@ -3308,13 +3627,13 @@
         }
       },
       "not-available": {
-        "summary": "This benefit is not available.",
+        "summary": "This coupon exists but cannot be revealed for this user now, for example because it has ended or is not for the user's country.",
         "value": {
           "type": "/problems/not-available",
           "code": "not-available",
           "title": "Conflict",
           "status": 409,
-          "detail": "This benefit is not available."
+          "detail": "This coupon exists but cannot be revealed for this user now, for example because it has ended or is not for the user's country."
         }
       },
       "offer-not-found": {
@@ -3402,27 +3721,6 @@
           "detail": "This coupon has no codes left."
         }
       },
-      "temporarily-unavailable": {
-        "summary": "The code cannot be issued right now; try again shortly.",
-        "value": {
-          "type": "/problems/temporarily-unavailable",
-          "code": "temporarily-unavailable",
-          "title": "Service Unavailable",
-          "status": 503,
-          "detail": "The code cannot be issued right now; try again shortly."
-        }
-      },
-      "user-limit-reached": {
-        "summary": "The user has reached a limit for this benefit for now.",
-        "value": {
-          "type": "/problems/user-limit-reached",
-          "code": "user-limit-reached",
-          "title": "Conflict",
-          "status": 409,
-          "detail": "The user has reached a limit for this benefit for now.",
-          "nextRevealAt": "2026-11-24T00:00:00.000Z"
-        }
-      },
       "user-mismatch": {
         "summary": "The user token belongs to another user than VeraHub-Expected-User names.",
         "value": {
@@ -3473,7 +3771,7 @@
       "userToken": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A user token from `POST /v1/user-tokens`: `Authorization: Bearer <token>`. Only paths under `/v1/me` take it. It is checked before anything else the route checks or does, so `401` `user-token-expired` comes first: fetch a new token and retry once. Then come `sdk-unsupported`, `user-mismatch`, and `user-not-found`, in this order. Only a body the server cannot read at all is refused before the token, with no `code`: malformed JSON (`400`), an unsupported charset or content encoding (`415`), or a body too large (`413`)."
+        "description": "A user token from `POST /v1/user-tokens`: `Authorization: Bearer <token>`. Only paths under `/v1/me` take it. It is checked before anything else the route checks or does, so `401` `user-token-expired` comes first: fetch a new token and retry once. Then come `sdk-unsupported`, `user-mismatch`, and `user-not-found`, in this order, and then `VeraHub-Benefit-Kinds`. Only a body the server cannot read at all is refused before the token, with no `code`: malformed JSON (`400`), an unsupported charset or content encoding (`415`), or a body too large (`413`)."
       }
     }
   }

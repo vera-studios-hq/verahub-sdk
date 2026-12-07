@@ -152,7 +152,7 @@ struct ViewHarness {
     let consentFails = Locked(true)
     api.on("PUT", "/v1/me/consent") { _ in
       consentFails.withLock { $0 }
-        ? .problem("temporarily-unavailable") : .ok("responses/replaceConsent.200")
+        ? .problem("internal-server-error") : .ok("responses/replaceConsent.200")
     }
     let harness = ViewHarness(api: api)
     let offer = try await harness.feed()[0]
@@ -241,7 +241,7 @@ extension ViewHarness {
 
   @Test func withdrawingConsentStopsTheRetriesOfASendUnderWay() async throws {
     let api = FakeAPI()
-    api.on("POST", "/v1/me/events", .problem("temporarily-unavailable"))
+    api.on("POST", "/v1/me/events", .problem("internal-server-error"))
     let harness = ViewHarness(api: api)
     try await viewQueued(harness)
     await harness.pass(untilReceived: 1, "POST", "/v1/me/events")
@@ -255,7 +255,7 @@ extension ViewHarness {
 
   @Test func signingOutStopsTheRetriesOfASendUnderWay() async throws {
     let api = FakeAPI()
-    api.on("POST", "/v1/me/events", .problem("temporarily-unavailable"))
+    api.on("POST", "/v1/me/events", .problem("internal-server-error"))
     let harness = ViewHarness(api: api)
     try await viewQueued(harness)
     await harness.pass(untilReceived: 1, "POST", "/v1/me/events")
@@ -268,7 +268,7 @@ extension ViewHarness {
 
   @Test func aCallThatIsRetriedStopsWhenTheClientSignsOut() async throws {
     let api = FakeAPI()
-    api.on("GET", "/v1/me/categories", .problem("temporarily-unavailable"))
+    api.on("GET", "/v1/me/categories", .problem("internal-server-error"))
     let clock = ManualClock()
     let client = makeClient(api, clock: clock)
     let call = Task { try await client.categories() }
@@ -286,7 +286,7 @@ extension ViewHarness {
 
   @Test func aClientThatIsReleasedStopsTheRetriesOfASendUnderWay() async throws {
     let api = FakeAPI()
-    api.on("POST", "/v1/me/events", .problem("temporarily-unavailable"))
+    api.on("POST", "/v1/me/events", .problem("internal-server-error"))
     let clock = ManualClock()
     api.on("GET", "/v1/me/offers") { _ in
       .ok(json: page(offerIds: ["o-1"], feedId: "feed-1", next: nil))
@@ -320,7 +320,7 @@ extension ViewHarness {
         return puts
       }
       return number == 1
-        ? .problem("temporarily-unavailable") : .ok("responses/replaceConsent.200")
+        ? .problem("internal-server-error") : .ok("responses/replaceConsent.200")
     }
     let harness = ViewHarness(api: api)
     await eventually("the first consent") { api.received("PUT", "/v1/me/consent").count == 1 }
@@ -335,7 +335,7 @@ extension ViewHarness {
 
   @Test func sendsPauseLongerAfterEachFailure() async throws {
     let api = FakeAPI()
-    api.on("PUT", "/v1/me/consent", .problem("temporarily-unavailable"))
+    api.on("PUT", "/v1/me/consent", .problem("internal-server-error"))
     let harness = ViewHarness(api: api)
     await eventually("the first consent") { !api.received("PUT", "/v1/me/consent").isEmpty }
 
@@ -362,6 +362,47 @@ extension ViewHarness {
 
     // At the start, after 5 seconds, and after 15 more; not every 5 seconds.
     #expect(token.calls == 2)
+  }
+
+  @Test func aCallbackValueThatCannotBeATokenPausesTheSends() async throws {
+    let api = FakeAPI()
+    let token = TokenCallback("t-1\n")
+    let clock = ManualClock()
+    let client = makeClient(api, clock: clock, token: token)
+    defer { client.signOut() }
+    await eventually("the first callback call") { token.calls == 1 }
+
+    for _ in 0..<24 {
+      clock.advance(by: 0.5)
+      try? await Task.sleep(nanoseconds: 20_000_000)
+    }
+
+    // At the start, after 5 seconds, and after 15 more, as after a refused token.
+    #expect(token.calls == 2)
+    #expect(api.received.isEmpty)
+  }
+
+  @Test func aCallbackThatCancelsItselfPausesTheSends() async throws {
+    let api = FakeAPI()
+    let calls = Locked(0)
+    let clock = ManualClock()
+    let client = VeraHubClient(
+      userId: "u-1", benefitKinds: [.coupon],
+      consent: Consent(analytics: true, personalisation: false),
+      token: { _ in
+        calls.withLock { $0 += 1 }
+        throw CancellationError()
+      }, transport: api, clock: clock)
+    defer { client.signOut() }
+    await eventually("the first callback call") { calls.withLock { $0 } == 1 }
+
+    for _ in 0..<24 {
+      clock.advance(by: 0.5)
+      try? await Task.sleep(nanoseconds: 20_000_000)
+    }
+
+    // Not every 5 seconds: at the start, after 5 seconds, and after 15 more.
+    #expect(calls.withLock { $0 } == 2)
   }
 
   @Test func aRetryAfterLongerThanThePauseIsKept() async throws {

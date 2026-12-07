@@ -5,28 +5,28 @@ import VeraHub
   import FoundationNetworking
 #endif
 
-/// Answers the client's requests as the publisher API would, from the fixtures, and keeps what
-/// the user reveals in memory.
+/// Answers the client's requests as the publisher API would, from the fixtures, and keeps the
+/// coupon codes the user reveals in memory.
 final class PreviewServer: Transport, @unchecked Sendable {
   typealias Object = [String: Any]
 
   private let reveal: VeraHubPreview.RevealBehaviour
   private let latency: Double
   private let lock = NSLock()
-  /// The user's holding entries, newest first, as the holdings list carries them.
-  private var holdings: [Object]
+  /// The user's coupon codes, newest first, as the coupon-code list carries them.
+  private var couponCodes: [Object]
   private var views: [VeraHubPreview.SentView] = []
-
-  /// When a held benefit with a cooldown gives a new code: a month after the preview started, so
-  /// it is always ahead, as a deployment shows it only while the cooldown runs.
-  private let nextRevealAt: String
 
   init(reveal: VeraHubPreview.RevealBehaviour, latency: Double, now: Date) {
     self.reveal = reveal
     self.latency = latency
-    nextRevealAt = now.addingTimeInterval(30 * 24 * 3600).formatted(Self.format)
-    holdings = (Self.fixture("responses/listHoldings.200")["items"] as! [Object]).map {
-      Self.withPreviewCode($0, at: ["holding"])
+    // A waiting period ends a month after the preview started, so it is always ahead, as a
+    // deployment shows it only while the user waits.
+    let nextRevealAt = now.addingTimeInterval(30 * 24 * 3600).formatted(Self.format)
+    couponCodes = (Self.fixture("responses/listCouponCodes.200")["items"] as! [Object]).map {
+      var couponCode = Self.withPreviewCode($0)
+      couponCode["coupon"] = Self.waiting(couponCode["coupon"] as! Object, until: nextRevealAt)
+      return couponCode
     }
   }
 
@@ -40,7 +40,11 @@ final class PreviewServer: Transport, @unchecked Sendable {
     let query = components.queryItems ?? []
     let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? Object }
     let (status, answer) = lock.locked {
-      route(request.httpMethod ?? "GET", Array(path.dropFirst(2)), query: query, body: body)
+      // As the API does, a request without the benefit kinds is refused.
+      guard request.value(forHTTPHeaderField: "VeraHub-Benefit-Kinds") != nil else {
+        return Self.problem("request-invalid")
+      }
+      return route(request.httpMethod ?? "GET", Array(path.dropFirst(2)), query: query, body: body)
     }
     var headers = [
       "Content-Type": status < 400 ? "application/json" : "application/problem+json",
@@ -61,7 +65,7 @@ final class PreviewServer: Transport, @unchecked Sendable {
   private func route(_ method: String, _ path: [String], query: [URLQueryItem], body: Object?)
     -> (Int, Object?)
   {
-    // `offers/<offerId>` and `benefits/<benefitId>/reveal` match as `offers/*` and so on.
+    // `offers/<offerId>` and `coupon-codes/<couponCodeId>` match as `offers/*` and so on.
     let id = path.count > 1 ? path[1] : ""
     let route =
       "\(method) "
@@ -69,7 +73,7 @@ final class PreviewServer: Transport, @unchecked Sendable {
     switch route {
     case "GET offers":
       var list = Self.fixture("responses/listOffers.200")
-      var items = list["items"] as! [Object]
+      var items = (list["items"] as! [Object]).map(offerNow)
       if let category = query.first(where: { $0.name == "category" })?.value {
         items = items.filter { offer in
           (offer["categories"] as! [Object]).contains { $0["key"] as? String == category }
@@ -86,34 +90,34 @@ final class PreviewServer: Transport, @unchecked Sendable {
       return (200, list)
 
     case "GET offers/*":
-      let offerId = id
-      var detail = Self.fixture("responses/getOffer.200")
-      guard (detail["offer"] as! Object)["id"] as? String == offerId else {
-        return Self.problem("offer-not-found")
-      }
-      var user = detail["user"] as! Object
-      user["benefits"] = benefitStates()
-      user["holdings"] = holdings.filter {
-        ($0["holding"] as! Object)["offerId"] as? String == offerId
-      }
-      detail["user"] = user
+      var detail = offerNow(Self.fixture("responses/getOffer.200"))
+      guard detail["id"] as? String == id else { return Self.problem("offer-not-found") }
+      detail["couponCodes"] = couponCodes.filter { ($0["offer"] as! Object)["id"] as? String == id }
       return (200, detail)
 
     case "GET categories":
       return (200, Self.fixture("responses/listCategories.200"))
 
-    case "GET holdings":
+    case "GET coupon-codes":
       guard
         let page = SamplePages.page(
-          holdings, list: "holdings", id: { ($0["holding"] as? Object)?["id"] as? String },
-          query: query)
+          couponCodes, list: "coupon-codes", id: { $0["id"] as? String }, query: query)
       else { return Self.problem("cursor-invalid") }
       var list: Object = ["items": page.items]
       list["nextCursor"] = page.next
       return (200, list)
 
-    case "POST benefits/*/reveal":
-      return revealBenefit(id)
+    case "GET coupon-codes/*":
+      guard let couponCode = couponCodes.first(where: { $0["id"] as? String == id }) else {
+        return Self.problem("coupon-code-not-found")
+      }
+      return (200, couponCode)
+
+    case "POST coupon-codes":
+      guard let couponId = body?["couponId"] as? String else {
+        return Self.problem("request-invalid")
+      }
+      return revealCoupon(couponId)
 
     case "PUT consent":
       guard let analytics = body?["analytics"] as? Bool,
@@ -145,20 +149,17 @@ final class PreviewServer: Transport, @unchecked Sendable {
     }
   }
 
-  private func revealBenefit(_ benefitId: String) -> (Int, Object?) {
-    let detail = Self.fixture("responses/getOffer.200")
-    let offer = detail["offer"] as! Object
-    let benefits = benefitStates()
-    guard let state = benefits.first(where: { $0["benefitId"] as? String == benefitId }) else {
-      return Self.problem("benefit-not-found")
-    }
+  private func revealCoupon(_ couponId: String) -> (Int, Object?) {
+    let offer = Self.fixture("responses/getOffer.200")
+    guard
+      let coupon = (offer["coupons"] as! [Object]).first(where: { $0["id"] as? String == couponId })
+    else { return Self.problem("coupon-not-found") }
     switch reveal {
     case .unavailable(let reason):
       let code: String
       switch reason {
       case .soldOut: code = "sold-out"
       case .quotaReached: code = "quota-reached"
-      case .limitReached: code = "user-limit-reached"
       case .notAvailable, .other: code = "not-available"
       }
       return Self.problem(code)
@@ -167,68 +168,56 @@ final class PreviewServer: Transport, @unchecked Sendable {
     case .succeed:
       break
     }
-    if let held = holdings.first(where: {
-      ($0["holding"] as! Object)["benefitId"] as? String == benefitId
+    // As the API answers: the code the user holds of the coupon, which in the preview always
+    // blocks a new one, the sample's waiting period being ahead.
+    if let held = couponCodes.first(where: {
+      ($0["coupon"] as! Object)["id"] as? String == couponId
     }) {
-      // As the API answers: a held code with a new one still to come is a cooldown; one
-      // without is the user's for good. The sample's `nextRevealAt` is taken as ahead.
-      if let nextRevealAt = state["nextRevealAt"] {
-        return (
-          200,
-          ["outcome": "cooldown", "holding": held["holding"]!, "nextRevealAt": nextRevealAt]
-        )
-      }
-      return (200, ["outcome": "already-held", "holding": held["holding"]!])
+      return (200, held)
     }
-    var answer = Self.fixture("responses/revealBenefit.200")
-    // The sample's coupon the user does not hold has no cooldown: its new code is theirs for good.
-    answer.removeValue(forKey: "nextRevealAt")
-    var holding = answer["holding"] as! Object
-    holding["id"] = UUID().uuidString.lowercased()
-    holding["benefitId"] = benefitId
-    holding["offerId"] = offer["id"]
-    holding["heldAt"] = Self.now()
-    holding["clickOut"] = state["clickOut"]
-    answer["holding"] = holding
-    answer["outcome"] = "allocated"
-    answer = Self.withPreviewCode(answer, at: ["holding"])
-    let benefit = (offer["benefits"] as! [Object]).first { $0["id"] as? String == benefitId } ?? [:]
-    var heldBenefit: Object = ["valueText": benefit["valueText"]!, "title": benefit["title"]!]
-    heldBenefit["conditions"] = benefit["conditions"]
-    let entry: Object = [
-      "holding": answer["holding"]!,
-      "benefit": heldBenefit,
-      "offer": ["id": offer["id"]!, "listed": true, "brand": offer["brand"]!],
-    ]
-    holdings.insert(entry, at: 0)
-    return (200, answer)
+    var couponCode = Self.withPreviewCode(Self.fixture("responses/revealCoupon.201"))
+    couponCode["id"] = UUID().uuidString.lowercased()
+    couponCode["revealedAt"] = Self.now()
+    couponCode["clickOut"] = coupon["clickOut"]
+    // A new code of the preview is the user's for good: no waiting period.
+    var source = coupon
+    source.removeValue(forKey: "clickOut")
+    source.removeValue(forKey: "nextRevealAt")
+    couponCode["coupon"] = source
+    couponCode["offer"] = ["id": offer["id"]!, "listed": true, "brand": offer["brand"]!]
+    couponCodes.insert(couponCode, at: 0)
+    return (201, couponCode)
   }
 
-  /// The user's state of each benefit of the sample offer, its cooldown ending at `nextRevealAt`.
-  private func benefitStates() -> [Object] {
-    let detail = Self.fixture("responses/getOffer.200")
-    return ((detail["user"] as! Object)["benefits"] as! [Object]).map { state in
-      var state = state
-      if state["nextRevealAt"] != nil { state["nextRevealAt"] = nextRevealAt }
-      return state
+  /// An offer as it stands for the user: a coupon they hold a code of waits until
+  /// `nextRevealAt`, one they hold none of answers at once.
+  private func offerNow(_ offer: Object) -> Object {
+    var offer = offer
+    let held = Set(couponCodes.compactMap { ($0["coupon"] as! Object)["id"] as? String })
+    offer["coupons"] = (offer["coupons"] as! [Object]).map { coupon in
+      var coupon = coupon
+      coupon.removeValue(forKey: "nextRevealAt")
+      guard let id = coupon["id"] as? String, held.contains(id) else { return coupon }
+      let heldCoupon = couponCodes.first { ($0["coupon"] as! Object)["id"] as? String == id }
+      coupon["nextRevealAt"] = (heldCoupon?["coupon"] as? Object)?["nextRevealAt"]
+      return coupon
     }
+    return offer
   }
 
-  /// `object` with the coupon code at `path` replaced by a visibly fake one.
-  private static func withPreviewCode(_ object: Object, at path: [String]) -> Object {
-    var object = object
-    guard let key = path.first else {
-      if var coupon = object["coupon"] as? Object {
-        let letters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        coupon["code"] = "PREVIEW-" + String((0..<4).map { _ in letters.randomElement()! })
-        object["coupon"] = coupon
-      }
-      return object
-    }
-    if let inner = object[key] as? Object {
-      object[key] = withPreviewCode(inner, at: Array(path.dropFirst()))
-    }
-    return object
+  /// `coupon` with its waiting period, if it has one, ending at `date`.
+  private static func waiting(_ coupon: Object, until date: String) -> Object {
+    var coupon = coupon
+    if coupon["nextRevealAt"] != nil { coupon["nextRevealAt"] = date }
+    return coupon
+  }
+
+  /// `couponCode` with its code replaced by a visibly fake one.
+  private static func withPreviewCode(_ couponCode: Object) -> Object {
+    var couponCode = couponCode
+    let letters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    couponCode["code"] = "PREVIEW-" + String((0..<4).map { _ in letters.randomElement()! })
+    return couponCode
   }
 
   private static func fixture(_ name: String) -> Object {

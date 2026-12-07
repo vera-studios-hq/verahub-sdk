@@ -4,17 +4,6 @@ package io.verahub.sdk.preview
 /** The shared fixtures, by their path below `fixtures/` without `.json`. */
 internal val fixtures: Map<String, String> =
   mapOf(
-    "problems/benefit-not-found" to
-      """
-      {
-        "type": "/problems/benefit-not-found",
-        "code": "benefit-not-found",
-        "title": "Not Found",
-        "status": 404,
-        "detail": "No such benefit."
-      }
-      """
-        .trimIndent(),
     "problems/body-charset-unsupported" to
       """
       {
@@ -45,6 +34,28 @@ internal val fixtures: Map<String, String> =
       }
       """
         .trimIndent(),
+    "problems/coupon-code-not-found" to
+      """
+      {
+        "type": "/problems/coupon-code-not-found",
+        "code": "coupon-code-not-found",
+        "title": "Not Found",
+        "status": 404,
+        "detail": "This user has no such coupon code."
+      }
+      """
+        .trimIndent(),
+    "problems/coupon-not-found" to
+      """
+      {
+        "type": "/problems/coupon-not-found",
+        "code": "coupon-not-found",
+        "title": "Unprocessable Entity",
+        "status": 422,
+        "detail": "No coupon has this id."
+      }
+      """
+        .trimIndent(),
     "problems/cursor-invalid" to
       """
       {
@@ -72,7 +83,7 @@ internal val fixtures: Map<String, String> =
         "code": "not-available",
         "title": "Conflict",
         "status": 409,
-        "detail": "This benefit is not available."
+        "detail": "This coupon exists but cannot be revealed for this user now, for example because it has ended or is not for the user's country."
       }
       """
         .trimIndent(),
@@ -158,29 +169,6 @@ internal val fixtures: Map<String, String> =
       }
       """
         .trimIndent(),
-    "problems/temporarily-unavailable" to
-      """
-      {
-        "type": "/problems/temporarily-unavailable",
-        "code": "temporarily-unavailable",
-        "title": "Service Unavailable",
-        "status": 503,
-        "detail": "The code cannot be issued right now; try again shortly."
-      }
-      """
-        .trimIndent(),
-    "problems/user-limit-reached" to
-      """
-      {
-        "type": "/problems/user-limit-reached",
-        "code": "user-limit-reached",
-        "title": "Conflict",
-        "status": 409,
-        "detail": "The user has reached a limit for this benefit for now.",
-        "nextRevealAt": "2026-11-24T00:00:00.000Z"
-      }
-      """
-        .trimIndent(),
     "problems/user-mismatch" to
       """
       {
@@ -233,6 +221,14 @@ internal val fixtures: Map<String, String> =
       }
       """
         .trimIndent(),
+    "requests/revealCoupon" to
+      """
+      {
+        "couponId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+        "feedId": "AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"
+      }
+      """
+        .trimIndent(),
     "requests/sendEvents" to
       """
       {
@@ -260,130 +256,151 @@ internal val fixtures: Map<String, String> =
       }
       """
         .trimIndent(),
-    "responses/getOffer.200" to
+    "responses/getCouponCode.200" to
       """
       {
+        "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+        "code": "ALPEN-7K4Q-92XD",
+        "revealedAt": "2026-11-23T09:30:00.000Z",
+        "expiresAt": "2027-03-31T21:59:59.000Z",
+        "expired": false,
+        "clickOut": {
+          "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+        },
+        "coupon": {
+          "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+          "title": "25 % auf Wanderschuhe",
+          "valueText": "25 %",
+          "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+          "endsAt": "2027-03-31T21:59:59.000Z",
+          "nextRevealAt": "2026-12-23T09:30:00.000Z"
+        },
         "offer": {
           "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+          "listed": true,
           "brand": {
             "name": "Alpenwerk",
             "logo": {
-              "url": "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp",
+              "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
               "width": 512,
               "height": 512
             },
             "logoWide": {
-              "url": "https://media.verahub.io/i/9b2e6c4a1f8d7e50.webp",
+              "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
               "width": 768,
               "height": 256
             }
-          },
-          "valueText": "bis zu 25 %",
-          "title": "25 % auf Wanderschuhe",
-          "subline": "Für die ganze Familie",
-          "description": "Alpenwerk stellt Wanderschuhe und Outdoor-Bekleidung für jedes Wetter her. Mit dem Gutschein sparst du auf das gesamte Schuhsortiment.",
-          "images": {
-            "wide": {
-              "url": "https://media.verahub.io/i/c3d9a7e1f5b2046e.webp",
-              "width": 1600,
-              "height": 900
-            },
-            "square": {
-              "url": "https://media.verahub.io/i/e8a1f4c7b9d23605.webp",
-              "width": 1080,
-              "height": 1080
-            },
-            "tall": {
-              "url": "https://media.verahub.io/i/2a6f9d3c8e1b7054.webp",
-              "width": 1080,
-              "height": 1440
-            }
-          },
-          "categories": [
-            {
-              "key": "sports-outdoors",
-              "name": "Sport & Outdoor"
-            },
-            {
-              "key": "fashion",
-              "name": "Mode & Accessoires"
-            }
-          ],
-          "benefits": [
-            {
-              "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-              "kind": "coupon",
-              "valueText": "25 %",
-              "title": "25 % auf Wanderschuhe",
-              "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
-              "endsAt": "2027-03-31T21:59:59.000Z"
-            },
-            {
-              "id": "019a8f2e-6d21-7b53-9e2f-7a3c1d4b8e16",
-              "kind": "coupon",
-              "valueText": "10 %",
-              "title": "10 % auf alles"
-            }
-          ]
-        },
-        "user": {
-          "benefits": [
-            {
-              "benefitId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-              "nextRevealAt": "2026-12-23T09:30:00.000Z",
-              "clickOut": {
-                "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
-              }
-            },
-            {
-              "benefitId": "019a8f2e-6d21-7b53-9e2f-7a3c1d4b8e16",
-              "clickOut": {
-                "url": "https://go.verahub.de/c/Dh8iSZK7rqiLRGVHZ0tq5x3pTalKr4Ia"
-              }
-            }
-          ],
-          "holdings": [
-            {
-              "holding": {
-                "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
-                "kind": "coupon",
-                "benefitId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-                "offerId": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-                "heldAt": "2026-11-23T09:30:00.000Z",
-                "expiresAt": "2027-03-31T21:59:59.000Z",
-                "expired": false,
-                "clickOut": {
-                  "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
-                },
-                "coupon": {
-                  "code": "ALPEN-7K4Q-92XD"
-                }
-              },
-              "benefit": {
-                "valueText": "25 %",
-                "title": "25 % auf Wanderschuhe",
-                "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar."
-              },
-              "offer": {
-                "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-                "listed": true,
-                "brand": {
-                  "name": "Alpenwerk",
-                  "logo": {
-                    "url": "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp",
-                    "width": 512,
-                    "height": 512
-                  },
-                  "logoWide": {
-                    "url": "https://media.verahub.io/i/9b2e6c4a1f8d7e50.webp",
-                    "width": 768,
-                    "height": 256
-                  }
-                }
-              }
-            }
-          ]
+          }
         }
+      }
+      """
+        .trimIndent(),
+    "responses/getOffer.200" to
+      """
+      {
+        "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+        "brand": {
+          "name": "Alpenwerk",
+          "logo": {
+            "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+            "width": 512,
+            "height": 512
+          },
+          "logoWide": {
+            "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+            "width": 768,
+            "height": 256
+          }
+        },
+        "valueText": "bis zu 25 %",
+        "title": "25 % auf Wanderschuhe",
+        "subline": "Für die ganze Familie",
+        "description": "Alpenwerk stellt Wanderschuhe und Outdoor-Bekleidung für jedes Wetter her. Mit dem Gutschein sparst du auf das gesamte Schuhsortiment.",
+        "images": {
+          "wide": {
+            "url": "https://media.verahub.io/images/fGH_6X4ZiMXozk-PAPp5jA.webp",
+            "width": 1600,
+            "height": 900
+          },
+          "square": {
+            "url": "https://media.verahub.io/images/y9VGMYZFPLNfdTjvFCEHZQ.webp",
+            "width": 1080,
+            "height": 1080
+          },
+          "tall": {
+            "url": "https://media.verahub.io/images/_B7jPgQP2sqmrP5teJ6aXw.webp",
+            "width": 1080,
+            "height": 1440
+          }
+        },
+        "categories": [
+          {
+            "key": "sports-outdoors",
+            "name": "Sport & Outdoor"
+          },
+          {
+            "key": "fashion",
+            "name": "Mode & Accessoires"
+          }
+        ],
+        "coupons": [
+          {
+            "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+            "title": "25 % auf Wanderschuhe",
+            "valueText": "25 %",
+            "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+            "endsAt": "2027-03-31T21:59:59.000Z",
+            "nextRevealAt": "2026-12-23T09:30:00.000Z",
+            "clickOut": {
+              "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+            }
+          },
+          {
+            "id": "019a8f2e-6d21-7b53-9e2f-7a3c1d4b8e16",
+            "title": "10 % auf alles",
+            "valueText": "10 %",
+            "clickOut": {
+              "url": "https://go.verahub.de/c/Dh8iSZK7rqiLRGVHZ0tq5x3pTalKr4Ia"
+            }
+          }
+        ],
+        "couponCodes": [
+          {
+            "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+            "code": "ALPEN-7K4Q-92XD",
+            "revealedAt": "2026-11-23T09:30:00.000Z",
+            "expiresAt": "2027-03-31T21:59:59.000Z",
+            "expired": false,
+            "clickOut": {
+              "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+            },
+            "coupon": {
+              "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+              "title": "25 % auf Wanderschuhe",
+              "valueText": "25 %",
+              "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+              "endsAt": "2027-03-31T21:59:59.000Z",
+              "nextRevealAt": "2026-12-23T09:30:00.000Z"
+            },
+            "offer": {
+              "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+              "listed": true,
+              "brand": {
+                "name": "Alpenwerk",
+                "logo": {
+                  "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+                  "width": 512,
+                  "height": 512
+                },
+                "logoWide": {
+                  "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+                  "width": 768,
+                  "height": 256
+                }
+              }
+            }
+          }
+        ]
       }
       """
         .trimIndent(),
@@ -455,30 +472,26 @@ internal val fixtures: Map<String, String> =
       }
       """
         .trimIndent(),
-    "responses/listHoldings.200" to
+    "responses/listCouponCodes.200" to
       """
       {
         "items": [
           {
-            "holding": {
-              "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
-              "kind": "coupon",
-              "benefitId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-              "offerId": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-              "heldAt": "2026-11-23T09:30:00.000Z",
-              "expiresAt": "2027-03-31T21:59:59.000Z",
-              "expired": false,
-              "clickOut": {
-                "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
-              },
-              "coupon": {
-                "code": "ALPEN-7K4Q-92XD"
-              }
+            "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+            "code": "ALPEN-7K4Q-92XD",
+            "revealedAt": "2026-11-23T09:30:00.000Z",
+            "expiresAt": "2027-03-31T21:59:59.000Z",
+            "expired": false,
+            "clickOut": {
+              "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
             },
-            "benefit": {
-              "valueText": "25 %",
+            "coupon": {
+              "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
               "title": "25 % auf Wanderschuhe",
-              "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar."
+              "valueText": "25 %",
+              "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+              "endsAt": "2027-03-31T21:59:59.000Z",
+              "nextRevealAt": "2026-12-23T09:30:00.000Z"
             },
             "offer": {
               "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
@@ -486,12 +499,12 @@ internal val fixtures: Map<String, String> =
               "brand": {
                 "name": "Alpenwerk",
                 "logo": {
-                  "url": "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp",
+                  "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
                   "width": 512,
                   "height": 512
                 },
                 "logoWide": {
-                  "url": "https://media.verahub.io/i/9b2e6c4a1f8d7e50.webp",
+                  "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
                   "width": 768,
                   "height": 256
                 }
@@ -511,12 +524,12 @@ internal val fixtures: Map<String, String> =
             "brand": {
               "name": "Alpenwerk",
               "logo": {
-                "url": "https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp",
+                "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
                 "width": 512,
                 "height": 512
               },
               "logoWide": {
-                "url": "https://media.verahub.io/i/9b2e6c4a1f8d7e50.webp",
+                "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
                 "width": 768,
                 "height": 256
               }
@@ -527,17 +540,17 @@ internal val fixtures: Map<String, String> =
             "description": "Alpenwerk stellt Wanderschuhe und Outdoor-Bekleidung für jedes Wetter her. Mit dem Gutschein sparst du auf das gesamte Schuhsortiment.",
             "images": {
               "wide": {
-                "url": "https://media.verahub.io/i/c3d9a7e1f5b2046e.webp",
+                "url": "https://media.verahub.io/images/fGH_6X4ZiMXozk-PAPp5jA.webp",
                 "width": 1600,
                 "height": 900
               },
               "square": {
-                "url": "https://media.verahub.io/i/e8a1f4c7b9d23605.webp",
+                "url": "https://media.verahub.io/images/y9VGMYZFPLNfdTjvFCEHZQ.webp",
                 "width": 1080,
                 "height": 1080
               },
               "tall": {
-                "url": "https://media.verahub.io/i/2a6f9d3c8e1b7054.webp",
+                "url": "https://media.verahub.io/images/_B7jPgQP2sqmrP5teJ6aXw.webp",
                 "width": 1080,
                 "height": 1440
               }
@@ -552,20 +565,25 @@ internal val fixtures: Map<String, String> =
                 "name": "Mode & Accessoires"
               }
             ],
-            "benefits": [
+            "coupons": [
               {
                 "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-                "kind": "coupon",
-                "valueText": "25 %",
                 "title": "25 % auf Wanderschuhe",
+                "valueText": "25 %",
                 "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
-                "endsAt": "2027-03-31T21:59:59.000Z"
+                "endsAt": "2027-03-31T21:59:59.000Z",
+                "nextRevealAt": "2026-12-23T09:30:00.000Z",
+                "clickOut": {
+                  "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+                }
               },
               {
                 "id": "019a8f2e-6d21-7b53-9e2f-7a3c1d4b8e16",
-                "kind": "coupon",
+                "title": "10 % auf alles",
                 "valueText": "10 %",
-                "title": "10 % auf alles"
+                "clickOut": {
+                  "url": "https://go.verahub.de/c/Dh8iSZK7rqiLRGVHZ0tq5x3pTalKr4Ia"
+                }
               }
             ]
           }
@@ -584,26 +602,81 @@ internal val fixtures: Map<String, String> =
       }
       """
         .trimIndent(),
-    "responses/revealBenefit.200" to
+    "responses/revealCoupon.200" to
       """
       {
-        "outcome": "allocated",
-        "holding": {
-          "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
-          "kind": "coupon",
-          "benefitId": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
-          "offerId": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
-          "heldAt": "2026-11-23T09:30:00.000Z",
-          "expiresAt": "2027-03-31T21:59:59.000Z",
-          "expired": false,
-          "clickOut": {
-            "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
-          },
-          "coupon": {
-            "code": "ALPEN-7K4Q-92XD"
-          }
+        "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+        "code": "ALPEN-7K4Q-92XD",
+        "revealedAt": "2026-11-23T09:30:00.000Z",
+        "expiresAt": "2027-03-31T21:59:59.000Z",
+        "expired": false,
+        "clickOut": {
+          "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
         },
-        "nextRevealAt": "2026-12-23T09:30:00.000Z"
+        "coupon": {
+          "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+          "title": "25 % auf Wanderschuhe",
+          "valueText": "25 %",
+          "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+          "endsAt": "2027-03-31T21:59:59.000Z",
+          "nextRevealAt": "2026-12-23T09:30:00.000Z"
+        },
+        "offer": {
+          "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+          "listed": true,
+          "brand": {
+            "name": "Alpenwerk",
+            "logo": {
+              "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+              "width": 512,
+              "height": 512
+            },
+            "logoWide": {
+              "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+              "width": 768,
+              "height": 256
+            }
+          }
+        }
+      }
+      """
+        .trimIndent(),
+    "responses/revealCoupon.201" to
+      """
+      {
+        "id": "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14",
+        "code": "ALPEN-7K4Q-92XD",
+        "revealedAt": "2026-11-23T09:30:00.000Z",
+        "expiresAt": "2027-03-31T21:59:59.000Z",
+        "expired": false,
+        "clickOut": {
+          "url": "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV"
+        },
+        "coupon": {
+          "id": "019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05",
+          "title": "25 % auf Wanderschuhe",
+          "valueText": "25 %",
+          "conditions": "Ab 80 € Bestellwert. Nicht mit anderen Aktionen kombinierbar.",
+          "endsAt": "2027-03-31T21:59:59.000Z",
+          "nextRevealAt": "2026-12-23T09:30:00.000Z"
+        },
+        "offer": {
+          "id": "019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70",
+          "listed": true,
+          "brand": {
+            "name": "Alpenwerk",
+            "logo": {
+              "url": "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+              "width": 512,
+              "height": 512
+            },
+            "logoWide": {
+              "url": "https://media.verahub.io/images/t-fMjVfgvAZUWvzBqzGhXw.webp",
+              "width": 768,
+              "height": 256
+            }
+          }
+        }
       }
       """
         .trimIndent(),

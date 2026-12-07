@@ -376,7 +376,9 @@ actor EventPipeline {
     }
     if let error = error as? VeraHubError {
       if error.kind == .signedOut { return .ignore }
-      if error.kind == .noConnection || (error.kind == .unexpected && error.status == nil) {
+      if error.badToken || error.kind == .noConnection
+        || (error.kind == .unexpected && error.status == nil)
+      {
         return .pause(retryAfter: nil)
       }
       return .stop

@@ -25,15 +25,23 @@ class CatalogueTest : ApiTest() {
     assertEquals(1, offers.size)
     assertEquals("019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70", offer.id)
     assertEquals("Alpenwerk", offer.brand.name)
-    assertEquals("https://media.verahub.io/i/4f7c1e9a2b6d8f03.webp", offer.brand.logo.url)
+    assertEquals(
+      "https://media.verahub.io/images/SGkF4cIZ14_S38VuidZ6QA.webp",
+      offer.brand.logo.url,
+    )
     assertEquals(768, offer.brand.logoWide?.width)
     assertEquals("Für die ganze Familie", offer.subline)
     assertEquals(1440, offer.images.tall.height)
     assertEquals(listOf("sports-outdoors", "fashion"), offer.categories.map { it.key })
-    assertEquals(listOf("25 %", "10 %"), offer.benefits.map { it.valueText })
-    assertEquals(BenefitKind.COUPON, offer.benefits[0].kind)
-    assertEquals(date("2027-03-31T21:59:59.000Z"), offer.benefits[0].endsAt)
-    assertNull(offer.benefits[1].conditions)
+    assertEquals(listOf("25 %", "10 %"), offer.coupons.map { it.valueText })
+    assertEquals(date("2027-03-31T21:59:59.000Z"), offer.coupons[0].endsAt)
+    assertEquals(date("2026-12-23T09:30:00.000Z"), offer.coupons[0].nextRevealAt)
+    assertEquals(
+      "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV",
+      offer.coupons[0].clickOut.url,
+    )
+    assertNull(offer.coupons[1].conditions)
+    assertNull(offer.coupons[1].nextRevealAt)
     assertEquals("AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc", offer.feedId)
     client.signOut()
   }
@@ -59,12 +67,12 @@ class CatalogueTest : ApiTest() {
       listOf("AQEBmo8wHkR8CbKoXW8-nBonaSLSpIw-H6BbfSnkwGqR89K45Fc"),
       api.received("GET", "/v1/me/offers/019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70")[0].query["feedId"],
     )
-    val first = detail.user(detail.offer.benefits[0])!!
-    assertEquals(date("2026-12-23T09:30:00.000Z"), first.nextRevealAt)
-    assertEquals("https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV", first.clickOut?.url)
-    assertNull(detail.user(detail.offer.benefits[1])?.nextRevealAt)
-    val held = detail.holdings.first()
-    assertEquals("ALPEN-7K4Q-92XD", held.holding.coupon?.code)
+    assertEquals(offer.coupons, detail.offer.coupons)
+    val held = detail.couponCodes.single()
+    assertEquals("ALPEN-7K4Q-92XD", held.code)
+    assertEquals(detail.offer.coupons[0].id, held.coupon.id)
+    assertEquals(date("2026-12-23T09:30:00.000Z"), held.coupon.nextRevealAt)
+    assertEquals(detail.offer.id, held.offer.id)
     assertTrue(held.offer.isListed)
     client.signOut()
   }
@@ -145,16 +153,47 @@ class CatalogueTest : ApiTest() {
   }
 
   @Test
-  fun holdingsReadTheHoldingsFixture() = runClientTest {
+  fun couponCodesReadTheCouponCodeListFixture() = runClientTest {
     val api = FakeApi()
-    api.on("GET", "/v1/me/holdings", Answer.okJson(lastPage("responses/listHoldings.200")))
+    api.on("GET", "/v1/me/coupon-codes", Answer.okJson(lastPage("responses/listCouponCodes.200")))
     val client = makeClient(api)
-    val entry = client.holdings().loadNext().first()
-    assertEquals("ALPEN-7K4Q-92XD", entry.holding.coupon?.code)
-    assertEquals(date("2026-11-23T09:30:00.000Z"), entry.holding.heldAt)
-    assertFalse(entry.holding.isExpired)
-    assertEquals("25 % auf Wanderschuhe", entry.benefit.title)
-    assertEquals("Alpenwerk", entry.offer.brand.name)
+    val couponCode = client.couponCodes().loadNext().single()
+    assertEquals("019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14", couponCode.id)
+    assertEquals("ALPEN-7K4Q-92XD", couponCode.code)
+    assertEquals(date("2026-11-23T09:30:00.000Z"), couponCode.revealedAt)
+    assertEquals(date("2027-03-31T21:59:59.000Z"), couponCode.expiresAt)
+    assertFalse(couponCode.isExpired)
+    assertEquals(
+      "https://go.verahub.de/c/Z_5x3itlMvapTalKrIRGLVRHZb_y2YHV",
+      couponCode.clickOut.url,
+    )
+    assertEquals("25 % auf Wanderschuhe", couponCode.coupon.title)
+    assertEquals("Alpenwerk", couponCode.offer.brand.name)
+    client.signOut()
+  }
+
+  @Test
+  fun aCouponCodeReadsTheCouponCodeFixture() = runClientTest {
+    val api = FakeApi()
+    val id = "019a8f2e-7c41-7d30-9b5e-3f0c2a6d8e14"
+    api.on("GET", "/v1/me/coupon-codes/$id", Answer.ok("responses/getCouponCode.200"))
+    val client = makeClient(api)
+    val couponCode = client.couponCode(id)
+    assertEquals("ALPEN-7K4Q-92XD", couponCode.code)
+    assertEquals("019a8f2e-5b10-7a42-8c1d-6e2f9b3a7c05", couponCode.coupon.id)
+    assertEquals("019a8f2e-3a02-7f18-a4b6-1d9c8e5f2a70", couponCode.offer.id)
+    client.signOut()
+  }
+
+  @Test
+  fun aCouponCodeTheUserDoesNotHoldIsCouponCodeNotFound() = runClientTest {
+    val api = FakeApi()
+    api.on("GET", "/v1/me/coupon-codes/cc-1", Answer.problem("coupon-code-not-found"))
+    val client = makeClient(api)
+    assertEquals(
+      VeraHubException.Kind.COUPON_CODE_NOT_FOUND,
+      veraHubException { client.couponCode("cc-1") }.kind,
+    )
     client.signOut()
   }
 
@@ -163,19 +202,29 @@ class CatalogueTest : ApiTest() {
     val api = FakeApi()
     api.on("GET", "/v1/me/offers", Answer.okJson(lastPage("responses/listOffers.200")))
     api.on("GET", "/v1/me/categories", Answer.ok("responses/listCategories.200"))
-    api.on("GET", "/v1/me/holdings", Answer.okJson(lastPage("responses/listHoldings.200")))
+    api.on("GET", "/v1/me/coupon-codes", Answer.okJson(lastPage("responses/listCouponCodes.200")))
+    api.on("GET", "/v1/me/coupon-codes/cc-1", Answer.ok("responses/getCouponCode.200"))
     api.on("GET", "/v1/me/offers/o-1", Answer.ok("responses/getOffer.200"))
-    api.on("POST", "/v1/me/benefits/b-1/reveal", Answer.ok("responses/revealBenefit.200"))
+    api.on("POST", "/v1/me/coupon-codes", Answer(201, fixture("responses/revealCoupon.201")))
     val client = makeClient(api, userId = "u-48151623", token = TokenCallback("t-a"))
 
-    client.offers(category = "fashion").loadNext()
+    val offer = client.offers(category = "fashion").loadNext().first()
+    client.offerBecameVisible(offer)
     client.categories()
-    client.holdings().loadNext()
+    client.couponCodes().loadNext()
+    client.couponCode("cc-1")
     client.offerDetail("o-1")
-    client.reveal("b-1")
+    client.reveal("c-1")
+    pass(6.0)
 
-    val calls = api.received.filter { it.path != "/v1/me/consent" }
-    assertEquals(5, calls.size)
+    // The consent and the events are sent with the kinds too.
+    assertEquals(
+      setOf("/v1/me/consent", "/v1/me/events"),
+      api.received.map { it.path }.filter { "/consent" in it || "/events" in it }.toSet(),
+    )
+    for (call in api.received) assertEquals("coupon", call.header("VeraHub-Benefit-Kinds"))
+    val calls = api.received.filter { it.path != "/v1/me/consent" && it.path != "/v1/me/events" }
+    assertEquals(6, calls.size)
     for (call in calls) {
       assertEquals("Bearer t-a", call.header("Authorization"))
       assertEquals("u-48151623", call.header("VeraHub-Expected-User"))
@@ -188,12 +237,9 @@ class CatalogueTest : ApiTest() {
       )
       assertTrue(header.startsWith("sdk=\"android/${VeraHubClient.SDK_VERSION}\", os=\""), header)
     }
-    for (call in calls.filter { it.method == "GET" }) assertEquals(
-      listOf("coupon"),
-      call.query["benefitKinds"],
-    )
+    assertTrue(api.received.all { "benefitKinds" !in it.query })
     assertEquals(listOf("fashion"), api.received("GET", "/v1/me/offers")[0].query["category"])
-    assertTrue(api.received("POST", "/v1/me/benefits/b-1/reveal")[0].query.isEmpty())
+    assertTrue(api.received("POST", "/v1/me/coupon-codes")[0].query.isEmpty())
     client.signOut()
   }
 
@@ -284,8 +330,8 @@ class CatalogueTest : ApiTest() {
         Answer.okJson(page(listOf("o-1", "o-2"), feedId = "feed-a", next = "c-2"))
       else Answer.okJson(page(listOf("o-3"), feedId = "feed-a", next = null))
     }
-    api.on("GET", "/v1/me/holdings") { request ->
-      val list = fixtureObject("responses/listHoldings.200")
+    api.on("GET", "/v1/me/coupon-codes") { request ->
+      val list = fixtureObject("responses/listCouponCodes.200")
       Answer.okJson(
         list
           .with("nextCursor" to if (request.query["cursor"] == null) JsonPrimitive("h-2") else null)
@@ -297,9 +343,9 @@ class CatalogueTest : ApiTest() {
     val offers = client.offers(category = "fashion", pageSize = 2)
     offers.loadNext()
     offers.loadNext()
-    val holdings = client.holdings(pageSize = 3)
-    holdings.loadNext()
-    holdings.loadNext()
+    val couponCodes = client.couponCodes(pageSize = 3)
+    couponCodes.loadNext()
+    couponCodes.loadNext()
 
     assertEquals(
       listOf(listOf("2"), listOf("2")),
@@ -307,7 +353,7 @@ class CatalogueTest : ApiTest() {
     )
     assertEquals(
       listOf(listOf("3"), listOf("3")),
-      api.received("GET", "/v1/me/holdings").map { it.query["limit"] },
+      api.received("GET", "/v1/me/coupon-codes").map { it.query["limit"] },
     )
   }
 
@@ -315,11 +361,11 @@ class CatalogueTest : ApiTest() {
   fun withoutAPageSizeNoLimitIsSent() = runClientTest {
     val api = FakeApi()
     api.on("GET", "/v1/me/offers", Answer.okJson(lastPage("responses/listOffers.200")))
-    api.on("GET", "/v1/me/holdings", Answer.okJson(lastPage("responses/listHoldings.200")))
+    api.on("GET", "/v1/me/coupon-codes", Answer.okJson(lastPage("responses/listCouponCodes.200")))
     val client = makeClient(api)
 
     client.offers().loadNext()
-    client.holdings().loadNext()
+    client.couponCodes().loadNext()
 
     assertTrue(api.received.filter { it.method == "GET" }.all { it.query["limit"] == null })
   }
@@ -329,11 +375,11 @@ class CatalogueTest : ApiTest() {
     for ((pageSize, limit) in listOf(0 to "1", -3 to "1", 101 to "100", Int.MAX_VALUE to "100")) {
       val api = FakeApi()
       api.on("GET", "/v1/me/offers", Answer.okJson(lastPage("responses/listOffers.200")))
-      api.on("GET", "/v1/me/holdings", Answer.okJson(lastPage("responses/listHoldings.200")))
+      api.on("GET", "/v1/me/coupon-codes", Answer.okJson(lastPage("responses/listCouponCodes.200")))
       val client = makeClient(api)
 
       client.offers(pageSize = pageSize).loadNext()
-      client.holdings(pageSize = pageSize).loadNext()
+      client.couponCodes(pageSize = pageSize).loadNext()
 
       assertEquals(
         listOf(listOf(limit), listOf(limit)),
@@ -365,74 +411,80 @@ class CatalogueTest : ApiTest() {
   fun aFailedPageIsLoadedAgainByTheNextCall() = runClientTest {
     val api = FakeApi()
     var failures = 1
-    api.on("GET", "/v1/me/holdings") {
+    api.on("GET", "/v1/me/coupon-codes") {
       if (failures-- > 0) Answer.problem("request-invalid")
-      else Answer.okJson(lastPage("responses/listHoldings.200"))
+      else Answer.okJson(lastPage("responses/listCouponCodes.200"))
     }
     val client = makeClient(api)
-    val holdings = client.holdings()
-    veraHubException { holdings.loadNext() }
-    assertEquals(1, holdings.loadNext().size)
+    val couponCodes = client.couponCodes()
+    veraHubException { couponCodes.loadNext() }
+    assertEquals(1, couponCodes.loadNext().size)
     client.signOut()
   }
 }
 
 class RevealTest : ApiTest() {
   @Test
-  fun aRevealReadsTheRevealFixture() = runClientTest {
+  fun aNewCouponCodeIsCreated() = runClientTest {
     val api = FakeApi()
-    api.on("POST", "/v1/me/benefits/b-1/reveal", Answer.ok("responses/revealBenefit.200"))
+    api.on("POST", "/v1/me/coupon-codes", Answer(201, fixture("responses/revealCoupon.201")))
     val client = makeClient(api)
-    val result = client.reveal("b-1") as RevealResult.Revealed
-    assertEquals("ALPEN-7K4Q-92XD", result.holding.coupon?.code)
-    assertEquals(date("2027-03-31T21:59:59.000Z"), result.holding.expiresAt)
-    assertTrue(result.holding.clickOut!!.url.startsWith("https://go.verahub.de/"))
-    assertEquals(date("2026-12-23T09:30:00.000Z"), result.nextRevealAt)
+    val result = client.reveal("c-1") as RevealResult.Revealed
+    assertTrue(result.created)
+    assertEquals("ALPEN-7K4Q-92XD", result.couponCode.code)
+    assertEquals(date("2027-03-31T21:59:59.000Z"), result.couponCode.expiresAt)
+    assertTrue(result.couponCode.clickOut.url.startsWith("https://go.verahub.de/"))
+    assertEquals(date("2026-12-23T09:30:00.000Z"), result.couponCode.coupon.nextRevealAt)
+    // A coupon id alone names no feed load.
+    assertEquals(
+      """{"couponId":"c-1"}""",
+      api.received("POST", "/v1/me/coupon-codes").single().body,
+    )
     client.signOut()
   }
 
   @Test
-  fun revealOutcomes() = runClientTest {
-    val cases =
-      listOf(
-        Triple("already-held", "2026-12-23T09:30:00.000Z", RevealResult.AlreadyHeld::class),
-        Triple("cooldown", "2026-12-23T09:30:00.000Z", RevealResult.Cooldown::class),
-        Triple("cooldown", null, RevealResult.AlreadyHeld::class),
-        Triple("a-later-outcome", null, RevealResult.Revealed::class),
-      )
-    for ((outcome, nextRevealAt, expected) in cases) {
-      val body =
-        fixtureObject("responses/revealBenefit.200")
-          .with(
-            "outcome" to JsonPrimitive(outcome),
-            "nextRevealAt" to nextRevealAt?.let { JsonPrimitive(it) },
-          )
-      val api = FakeApi()
-      api.on("POST", "/v1/me/benefits/b-1/reveal", Answer.okJson(body.toString()))
-      val client = makeClient(api)
-      val result = client.reveal("b-1")
-      assertEquals(expected, result::class, outcome)
-      if (result is RevealResult.Cooldown) assertEquals(date(nextRevealAt!!), result.nextRevealAt)
-      assertEquals("ALPEN-7K4Q-92XD", result.holding?.coupon?.code)
-      client.signOut()
-    }
+  fun aHeldCouponCodeIsReturnedNotCreated() = runClientTest {
+    val api = FakeApi()
+    api.on("POST", "/v1/me/coupon-codes", Answer.ok("responses/revealCoupon.200"))
+    val client = makeClient(api)
+    val result = client.reveal("c-1")
+    assertEquals(false, (result as RevealResult.Revealed).created)
+    assertEquals("ALPEN-7K4Q-92XD", result.couponCode?.code)
+    client.signOut()
   }
 
   @Test
-  fun problemsThatGiveNoHoldingAreResults() = runClientTest {
+  fun aCouponOfAListedOfferIsRevealedWithItsFeedLoad() = runClientTest {
+    val api = FakeApi()
+    api.on("GET", "/v1/me/offers", Answer.okJson(lastPage("responses/listOffers.200")))
+    api.on("POST", "/v1/me/coupon-codes", Answer(201, fixture("responses/revealCoupon.201")))
+    val client = makeClient(api)
+    val coupon = client.offers().loadNext().first().coupons[0]
+    client.reveal(coupon)
+    // As the spec's example request: the coupon and the feed load it was listed in.
+    assertEquals(
+      fixtureObject("requests/revealCoupon"),
+      api.received("POST", "/v1/me/coupon-codes").single().bodyJson,
+    )
+    client.signOut()
+  }
+
+  @Test
+  fun problemsThatGiveNoCouponCodeAreResults() = runClientTest {
     val cases =
       listOf(
         "sold-out" to RevealUnavailableReason.SoldOut,
         "quota-reached" to RevealUnavailableReason.QuotaReached,
         "not-available" to RevealUnavailableReason.NotAvailable,
-        "user-limit-reached" to
-          RevealUnavailableReason.LimitReached(date("2026-11-24T00:00:00.000Z")),
       )
     for ((code, reason) in cases) {
       val api = FakeApi()
-      api.on("POST", "/v1/me/benefits/b-1/reveal", Answer.problem(code))
+      api.on("POST", "/v1/me/coupon-codes", Answer.problem(code))
       val client = makeClient(api)
-      assertEquals(RevealResult.Unavailable(reason), client.reveal("b-1"), code)
+      val result = client.reveal("c-1")
+      assertEquals(RevealResult.Unavailable(reason), result, code)
+      assertNull(result.couponCode)
       client.signOut()
     }
   }
@@ -442,30 +494,29 @@ class RevealTest : ApiTest() {
     val api = FakeApi()
     api.on(
       "POST",
-      "/v1/me/benefits/b-1/reveal",
+      "/v1/me/coupon-codes",
       Answer(409, """{"type":"/problems/later","code":"later","title":"Conflict","status":409}"""),
     )
     val client = makeClient(api)
-    assertEquals(RevealResult.Unavailable(RevealUnavailableReason.Other), client.reveal("b-1"))
+    assertEquals(RevealResult.Unavailable(RevealUnavailableReason.Other), client.reveal("c-1"))
     client.signOut()
   }
 
   @Test
-  fun anUnknownBenefitThrowsOfferNotFound() = runClientTest {
+  fun anUnknownCouponThrowsCouponNotFound() = runClientTest {
     val api = FakeApi()
-    api.on("POST", "/v1/me/benefits/b-1/reveal", Answer.problem("benefit-not-found"))
+    api.on("POST", "/v1/me/coupon-codes", Answer.problem("coupon-not-found"))
     val client = makeClient(api)
-    assertEquals(
-      VeraHubException.Kind.OFFER_NOT_FOUND,
-      veraHubException { client.reveal("b-1") }.kind,
-    )
+    val error = veraHubException { client.reveal("c-1") }
+    assertEquals(VeraHubException.Kind.COUPON_NOT_FOUND, error.kind)
+    assertEquals(422, error.status)
     client.signOut()
   }
 }
 
 class IdTest : ApiTest() {
   @Test
-  fun anIdNoOfferCanHaveIsNotFoundWithoutARequest() = runClientTest {
+  fun anIdNoOfferCouponOrCouponCodeCanHaveIsNotFoundWithoutARequest() = runClientTest {
     for (id in listOf("", ".", "..", "x".repeat(65))) {
       val api = FakeApi()
       val client = makeClient(api)
@@ -474,7 +525,18 @@ class IdTest : ApiTest() {
         veraHubException { client.offerDetail(id) }.kind,
       )
       assertEquals(
-        VeraHubException.Kind.OFFER_NOT_FOUND,
+        VeraHubException.Kind.COUPON_CODE_NOT_FOUND,
+        veraHubException { client.couponCode(id) }.kind,
+      )
+      assertTrue(api.received.all { it.path == "/v1/me/consent" })
+      client.signOut()
+    }
+    // A coupon id goes in the body: only its length is checked, as the API checks it.
+    for (id in listOf("", "x".repeat(65), "😀".repeat(65))) {
+      val api = FakeApi()
+      val client = makeClient(api)
+      assertEquals(
+        VeraHubException.Kind.COUPON_NOT_FOUND,
         veraHubException { client.reveal(id) }.kind,
       )
       assertTrue(api.received.all { it.path == "/v1/me/consent" })
@@ -486,20 +548,70 @@ class IdTest : ApiTest() {
   fun anIdIsOnePathSegment() = runClientTest {
     val api = FakeApi()
     val client = makeClient(api)
-    runCatching { client.offerDetail("../holdings?x") }
+    runCatching { client.offerDetail("../coupon-codes?x") }
     runCatching { client.offerDetail("a/b%2F") }
-    runCatching { client.reveal("b/../c") }
+    runCatching { client.couponCode("b/../c") }
     runCatching { client.offerDetail("ä ö") }
     val paths = api.received.map { it.rawPath }.filter { it != "/v1/me/consent" }
     assertEquals(
       listOf(
-        "/v1/me/offers/..%2Fholdings%3Fx",
+        "/v1/me/offers/..%2Fcoupon-codes%3Fx",
         "/v1/me/offers/a%2Fb%252F",
-        "/v1/me/benefits/b%2F..%2Fc/reveal",
+        "/v1/me/coupon-codes/b%2F..%2Fc",
         "/v1/me/offers/%C3%A4%20%C3%B6",
       ),
       paths,
     )
+    client.signOut()
+  }
+}
+
+class BenefitKindsTest : ApiTest() {
+  @Test
+  fun withoutABenefitKindEveryCallIsMisconfiguredWithoutARequest() = runClientTest {
+    val api = FakeApi()
+    val client = makeClient(api, benefitKinds = emptySet())
+    assertEquals(
+      VeraHubException.Kind.MISCONFIGURED,
+      veraHubException { client.offers().loadNext() }.kind,
+    )
+    assertEquals(VeraHubException.Kind.MISCONFIGURED, veraHubException { client.categories() }.kind)
+    assertEquals(
+      VeraHubException.Kind.MISCONFIGURED,
+      veraHubException { client.reveal("c-1") }.kind,
+    )
+    // The consent is not sent either.
+    pass(10.0)
+    assertTrue(api.received.isEmpty())
+    client.signOut()
+  }
+}
+
+class LenientCouponTest : ApiTest() {
+  @Test
+  fun anUnreadableCouponIsSkippedAndTheOfferShown() = runClientTest {
+    val list = fixtureObject("responses/listOffers.200")
+    val offer = list["items"]!!.jsonArray[0].jsonObject
+    val coupons = offer["coupons"]!!.jsonArray
+    val broken = coupons[0].jsonObject.with("clickOut" to null)
+    val api = FakeApi()
+    api.on(
+      "GET",
+      "/v1/me/offers",
+      Answer.okJson(
+        list
+          .with(
+            "items" to
+              JsonArray(listOf(offer.with("coupons" to JsonArray(listOf(broken, coupons[1]))))),
+            "nextCursor" to null,
+          )
+          .toString(),
+      ),
+    )
+    val log = LogLines()
+    val client = makeClient(api, log = log)
+    assertEquals(listOf("10 %"), client.offers().loadNext().single().coupons.map { it.valueText })
+    assertTrue(log.lines.any { "Skipped an item of an offer's coupons" in it })
     client.signOut()
   }
 }
@@ -557,12 +669,12 @@ class LenientListTest : ApiTest() {
   fun anAnswerOfAnotherShapeIsUnexpected() = runClientTest {
     val api = FakeApi()
     api.on("GET", "/v1/me/categories", Answer.okJson("""{"items": 5}"""))
-    api.on("GET", "/v1/me/holdings", Answer.okJson("not json"))
+    api.on("GET", "/v1/me/coupon-codes", Answer.okJson("not json"))
     val client = makeClient(api)
     assertEquals(VeraHubException.Kind.UNEXPECTED, veraHubException { client.categories() }.kind)
     assertEquals(
       VeraHubException.Kind.UNEXPECTED,
-      veraHubException { client.holdings().loadNext() }.kind,
+      veraHubException { client.couponCodes().loadNext() }.kind,
     )
     client.signOut()
   }
@@ -573,32 +685,38 @@ class ExpiredListTest : ApiTest() {
   fun aCursorVeraHubCannotContinueEndsTheListWithListExpired() = runClientTest {
     val api = FakeApi()
     val first =
-      fixtureObject("responses/listHoldings.200")
+      fixtureObject("responses/listCouponCodes.200")
         .with("nextCursor" to JsonPrimitive("c-2"))
         .toString()
-    api.on("GET", "/v1/me/holdings") { request ->
+    api.on("GET", "/v1/me/coupon-codes") { request ->
       if (request.query["cursor"] == null) Answer.okJson(first)
       else Answer.problem("cursor-invalid")
     }
     val client = makeClient(api)
-    val holdings = client.holdings()
-    assertEquals(1, holdings.loadNext().size)
+    val couponCodes = client.couponCodes()
+    assertEquals(1, couponCodes.loadNext().size)
 
-    assertEquals(VeraHubException.Kind.LIST_EXPIRED, veraHubException { holdings.loadNext() }.kind)
-    assertEquals(VeraHubException.Kind.LIST_EXPIRED, veraHubException { holdings.loadNext() }.kind)
-    assertFalse(holdings.isComplete)
-    assertEquals(2, api.received("GET", "/v1/me/holdings").size)
+    assertEquals(
+      VeraHubException.Kind.LIST_EXPIRED,
+      veraHubException { couponCodes.loadNext() }.kind,
+    )
+    assertEquals(
+      VeraHubException.Kind.LIST_EXPIRED,
+      veraHubException { couponCodes.loadNext() }.kind,
+    )
+    assertFalse(couponCodes.isComplete)
+    assertEquals(2, api.received("GET", "/v1/me/coupon-codes").size)
     client.signOut()
   }
 
   @Test
   fun cursorInvalidOnAFirstPageIsUnexpected() = runClientTest {
     val api = FakeApi()
-    api.on("GET", "/v1/me/holdings", Answer.problem("cursor-invalid"))
+    api.on("GET", "/v1/me/coupon-codes", Answer.problem("cursor-invalid"))
     val client = makeClient(api)
     assertEquals(
       VeraHubException.Kind.UNEXPECTED,
-      veraHubException { client.holdings().loadNext() }.kind,
+      veraHubException { client.couponCodes().loadNext() }.kind,
     )
     client.signOut()
   }

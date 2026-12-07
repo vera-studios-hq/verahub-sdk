@@ -39,7 +39,18 @@ actor TokenProvider {
 
   private func fetch() async throws -> String {
     if let pending { return try await pending.value }
-    let task = Task { [userId, callback] in try await callback(userId) }
+    let task = Task { [userId, callback] in
+      do {
+        return try await callback(userId)
+      } catch is CancellationError where !Task.isCancelled {
+        // A cancellation the callback threw itself, such as its own timeout, is a failure of the
+        // call; only signing out (`dropAll`) cancels the call itself.
+        throw VeraHubError(
+          .unexpected,
+          "The token callback was cancelled, such as by its own timeout, without returning a token."
+        )
+      }
+    }
     pending = task
     defer { if pending == task { pending = nil } }
     let fetched = try await task.value

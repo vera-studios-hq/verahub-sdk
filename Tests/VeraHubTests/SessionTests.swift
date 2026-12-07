@@ -8,10 +8,10 @@ import Testing
 #endif
 
 /// The API as it treats tokens: each token belongs to one user, and `VeraHub-Expected-User`
-/// naming someone else is refused. Each user's holdings are their own.
+/// naming someone else is refused. Each user's coupon codes are their own.
 func usersAPI(tokens: [String: String], expired: Set<String> = []) -> FakeAPI {
   let api = FakeAPI()
-  api.on("GET", "/v1/me/holdings") { request in
+  api.on("GET", "/v1/me/coupon-codes") { request in
     guard let token = request.token, let owner = tokens[token] else {
       return .problem("user-token-invalid")
     }
@@ -19,38 +19,38 @@ func usersAPI(tokens: [String: String], expired: Set<String> = []) -> FakeAPI {
     if let expected = request.headers["VeraHub-Expected-User"], expected != owner {
       return .problem("user-mismatch")
     }
-    return .ok(json: holdingsPage(code: "CODE-OF-\(owner)"))
+    return .ok(json: couponCodesPage(code: "CODE-OF-\(owner)"))
   }
   return api
 }
 
-func holdingsPage(code: String) -> String {
-  lastPage("responses/listHoldings.200").replacingOccurrences(of: "ALPEN-7K4Q-92XD", with: code)
+func couponCodesPage(code: String) -> String {
+  lastPage("responses/listCouponCodes.200").replacingOccurrences(
+    of: "ALPEN-7K4Q-92XD", with: code)
 }
 
 @Suite struct SessionTests {
   @Test func theLogNamesARequestByItsMethodAndEncodedPathWithoutItsQuery() {
     // Each segment encoded byte by byte (RFC 3986): `/` %2F, `%` %25, `?` %3F, space %20, é %C3%A9.
     #expect(
-      Session.logName(.get("offers", "a/b%?x é", query: Endpoint.benefitKinds))
+      Session.logName(.get("offers", "a/b%?x é", query: [URLQueryItem(name: "cursor", value: "c")]))
         == "GET /v1/me/offers/a%2Fb%25%3Fx%20%C3%A9")
-    #expect(
-      Session.logName(.post("benefits", "b-1", "reveal")) == "POST /v1/me/benefits/b-1/reveal")
+    #expect(Session.logName(.post("coupon-codes")) == "POST /v1/me/coupon-codes")
   }
 
-  @Test func aSecondUserNeverSeesTheFirstUsersHoldings() async throws {
+  @Test func aSecondUserNeverSeesTheFirstUsersCouponCodes() async throws {
     let api = usersAPI(tokens: ["token-a": "user-a", "token-b": "user-b"])
     let first = makeClient(api, userId: "user-a", token: TokenCallback("token-a"))
-    #expect(try await first.holdings().loadNext().first?.holding.coupon?.code == "CODE-OF-user-a")
+    #expect(try await first.couponCodes().loadNext().first?.code == "CODE-OF-user-a")
     first.signOut()
 
     // The second user's client gets a callback that still returns the first user's token.
     let second = makeClient(api, userId: "user-b", token: TokenCallback("token-a", "token-b"))
-    let error = await veraHubError { try await second.holdings().loadNext() }
+    let error = await veraHubError { try await second.couponCodes().loadNext() }
     #expect(error?.kind == .userMismatch)
 
     // Once the callback returns the right token, the second user sees their own.
-    #expect(try await second.holdings().loadNext().first?.holding.coupon?.code == "CODE-OF-user-b")
+    #expect(try await second.couponCodes().loadNext().first?.code == "CODE-OF-user-b")
   }
 
   @Test func aSignedOutClientShowsNothingAndRefusesCalls() async throws {
@@ -69,7 +69,7 @@ func holdingsPage(code: String) -> String {
 
     let late = await veraHubError { try await pending.value }
     #expect(late?.kind == .signedOut)
-    let after = await veraHubError { try await client.holdings().loadNext() }
+    let after = await veraHubError { try await client.couponCodes().loadNext() }
     #expect(after?.kind == .signedOut)
   }
 
@@ -78,9 +78,9 @@ func holdingsPage(code: String) -> String {
     let token = TokenCallback("token-a")
     let client = makeClient(api, userId: "user-a", token: token)
 
-    async let a = client.holdings().loadNext()
-    async let b = client.holdings().loadNext()
-    async let c = client.holdings().loadNext()
+    async let a = client.couponCodes().loadNext()
+    async let b = client.couponCodes().loadNext()
+    async let c = client.couponCodes().loadNext()
     _ = try await [a, b, c]
 
     #expect(token.calls == 1)
@@ -91,19 +91,19 @@ func holdingsPage(code: String) -> String {
     let token = TokenCallback("old", "new")
     let client = makeClient(api, userId: "user-a", token: token)
 
-    #expect(try await client.holdings().loadNext().count == 1)
+    #expect(try await client.couponCodes().loadNext().count == 1)
     #expect(token.calls == 2)
-    #expect(api.received("GET", "/v1/me/holdings").map(\.token) == ["old", "new"])
+    #expect(api.received("GET", "/v1/me/coupon-codes").map(\.token) == ["old", "new"])
   }
 
   @Test func concurrentRequestsShareOneRefresh() async throws {
     let api = usersAPI(tokens: ["old": "user-a", "new": "user-a"], expired: ["old"])
     let token = TokenCallback("old", "new")
     let client = makeClient(api, userId: "user-a", token: token)
-    _ = try await client.holdings().loadNext()
+    _ = try await client.couponCodes().loadNext()
 
-    async let a = client.holdings().loadNext()
-    async let b = client.holdings().loadNext()
+    async let a = client.couponCodes().loadNext()
+    async let b = client.couponCodes().loadNext()
     _ = try await [a, b]
     #expect(token.calls == 2)
   }
@@ -112,19 +112,51 @@ func holdingsPage(code: String) -> String {
     let api = usersAPI(tokens: ["old": "user-a"], expired: ["old"])
     let token = TokenCallback("old")
     let error = await veraHubError {
-      try await makeClient(api, userId: "user-a", token: token).holdings().loadNext()
+      try await makeClient(api, userId: "user-a", token: token).couponCodes().loadNext()
     }
     #expect(error?.kind == .misconfigured)
     #expect(error?.problemCode == "user-token-expired")
-    #expect(api.received("GET", "/v1/me/holdings").count == 2)
+    #expect(api.received("GET", "/v1/me/coupon-codes").count == 2)
   }
 
   @Test func aCallbackErrorIsRethrownUnchanged() async throws {
     struct BackendDown: Error {}
     let client = VeraHubClient(
-      userId: "u-1", consent: Consent(analytics: false, personalisation: false),
+      userId: "u-1", benefitKinds: [.coupon],
+      consent: Consent(analytics: false, personalisation: false),
       token: { _ in throw BackendDown() }, transport: FakeAPI(), clock: ManualClock())
     await #expect(throws: BackendDown.self) { try await client.categories() }
+  }
+
+  @Test(arguments: ["", "t-1\n", "t 1\r", "tök"])
+  func aCallbackValueThatCannotBeATokenIsNeverSent(value: String) async throws {
+    let api = FakeAPI()
+    api.on("GET", "/v1/me/categories", .ok("responses/listCategories.200"))
+    let usable = Locked(false)
+    let client = VeraHubClient(
+      userId: "u-1", benefitKinds: [.coupon],
+      consent: Consent(analytics: false, personalisation: false),
+      token: { _ in usable.withLock { $0 } ? "t-2" : value }, transport: api, clock: ManualClock())
+
+    let error = await veraHubError { try await client.categories() }
+
+    #expect(error?.kind == .misconfigured)
+    #expect(value.isEmpty || !"\(error.map { "\($0)" } ?? "")".contains(value))
+    #expect(api.received.isEmpty)
+    // The value is dropped: the next call asks the callback again.
+    usable.withLock { $0 = true }
+    #expect(try await client.categories().isEmpty == false)
+    #expect(api.received.allSatisfy { $0.token == "t-2" })
+  }
+
+  @Test func aCallbackThatCancelsItselfFailsTheCallAsUnexpected() async throws {
+    let client = VeraHubClient(
+      userId: "u-1", benefitKinds: [.coupon],
+      consent: Consent(analytics: false, personalisation: false),
+      token: { _ in throw CancellationError() }, transport: FakeAPI(), clock: ManualClock())
+    let error = await veraHubError { try await client.categories() }
+    #expect(error?.kind == .unexpected)
+    #expect(error?.status == nil)
   }
 
   @Test func anInvalidUserIdFailsWithoutARequest() async throws {
@@ -144,7 +176,6 @@ func holdingsPage(code: String) -> String {
     ("request-invalid", .unexpected),
     ("cursor-invalid", .unexpected),
     ("internal-server-error", .serviceUnavailable),
-    ("temporarily-unavailable", .serviceUnavailable),
     ("rate-limited", .rateLimited),
   ])
   func problemFixturesBecomeTheirErrors(code: String, kind: VeraHubError.Kind) async throws {
@@ -205,9 +236,8 @@ func holdingsPage(code: String) -> String {
     // Reveals have a lower limit of their own; its `Retry-After` can be up to a minute.
     let api = FakeAPI()
     api.on(
-      "POST", "/v1/me/benefits/b-1/reveal",
-      .problem("rate-limited", headers: ["Retry-After": "45"]))
-    let error = await veraHubError { try await makeClient(api).reveal(benefitId: "b-1") }
+      "POST", "/v1/me/coupon-codes", .problem("rate-limited", headers: ["Retry-After": "45"]))
+    let error = await veraHubError { try await makeClient(api).reveal(couponId: "c-1") }
     #expect(error?.kind == .rateLimited)
     #expect(error?.problemCode == "rate-limited")
     // The API's detail reaches the developer: a refused credential is limited the same way.
@@ -215,7 +245,7 @@ func holdingsPage(code: String) -> String {
       error?.message.contains(
         (json(fixture("problems/rate-limited")) as! [String: Any])["detail"] as! String) == true)
     #expect(error?.retryAfter == 45)
-    #expect(api.received("POST", "/v1/me/benefits/b-1/reveal").count == 1)
+    #expect(api.received("POST", "/v1/me/coupon-codes").count == 1)
   }
 
   @Test func anAbsurdRetryAfterIsCappedAtADay() async throws {
@@ -265,80 +295,78 @@ func holdingsPage(code: String) -> String {
 }
 
 @Suite struct RevealTests {
-  @Test func aRevealReadsTheRevealFixture() async throws {
+  @Test(arguments: [(201, true), (200, false)])
+  func aRevealReadsTheCouponCodeAndWhetherItIsNew(status: Int, created: Bool) async throws {
     let api = FakeAPI()
-    api.on("POST", "/v1/me/benefits/b-1/reveal", .ok("responses/revealBenefit.200"))
-    let result = try await makeClient(api).reveal(benefitId: "b-1")
-    guard case .revealed(let holding, let nextRevealAt) = result else {
+    api.on(
+      "POST", "/v1/me/coupon-codes",
+      Answer(status: status, body: fixture("responses/revealCoupon.\(status)")))
+    let result = try await makeClient(api).reveal(couponId: "c-1")
+    guard case .revealed(let couponCode, let isNew) = result else {
       Issue.record("expected revealed, got \(result)")
       return
     }
-    #expect(holding.coupon?.code == "ALPEN-7K4Q-92XD")
-    #expect(holding.expiresAt == date("2027-03-31T21:59:59.000Z"))
-    #expect(holding.clickOut?.url.host == "go.verahub.de")
-    #expect(nextRevealAt == date("2026-12-23T09:30:00.000Z"))
+    #expect(isNew == created)
+    #expect(couponCode.code == "ALPEN-7K4Q-92XD")
+    #expect(couponCode.expiresAt == date("2027-03-31T21:59:59.000Z"))
+    #expect(couponCode.clickOut.url.host == "go.verahub.de")
+    #expect(couponCode.coupon.nextRevealAt == date("2026-12-23T09:30:00.000Z"))
+    #expect(result.couponCode == couponCode)
   }
 
-  @Test(
-    arguments: [
-      ("already-held", "2026-12-23T09:30:00.000Z", "alreadyHeld"),
-      ("cooldown", "2026-12-23T09:30:00.000Z", "cooldown"),
-      ("cooldown", nil, "alreadyHeld"),
-      ("a-later-outcome", nil, "revealed"),
-    ] as [(String, String?, String)])
-  func revealOutcomes(outcome: String, nextRevealAt: String?, expected: String) async throws {
-    var body = json(fixture("responses/revealBenefit.200")) as! [String: Any]
-    body["outcome"] = outcome
-    body["nextRevealAt"] = nextRevealAt
+  @Test func aRevealOfAListedCouponNamesItsFeedLoad() async throws {
     let api = FakeAPI()
+    api.on("GET", "/v1/me/offers", .ok(json: lastPage("responses/listOffers.200")))
     api.on(
-      "POST", "/v1/me/benefits/b-1/reveal",
-      Answer(status: 200, body: try JSONSerialization.data(withJSONObject: body)))
-    let result = try await makeClient(api).reveal(benefitId: "b-1")
-    let name =
-      switch result {
-      case .revealed: "revealed"
-      case .alreadyHeld: "alreadyHeld"
-      case .cooldown(_, let until):
-        until == date(nextRevealAt!) ? "cooldown" : "cooldown with the wrong date"
-      case .unavailable: "unavailable"
-      }
-    #expect(name == expected)
-    #expect(result.holding?.coupon?.code == "ALPEN-7K4Q-92XD")
+      "POST", "/v1/me/coupon-codes",
+      Answer(status: 201, body: fixture("responses/revealCoupon.201")))
+    let client = makeClient(api)
+    let offer = try #require(try await client.offers().loadNext().first)
+
+    _ = try await client.reveal(offer.coupons[0])
+    _ = try await client.reveal(couponId: offer.coupons[0].id)
+
+    let bodies = api.received("POST", "/v1/me/coupon-codes").map(\.bodyJSON)
+    #expect(bodies[0] as NSDictionary == json(fixture("requests/revealCoupon")) as! NSDictionary)
+    #expect(bodies[1] as NSDictionary == ["couponId": offer.coupons[0].id] as NSDictionary)
   }
 
   @Test(arguments: [
     ("sold-out", RevealUnavailableReason.soldOut),
     ("quota-reached", .quotaReached),
     ("not-available", .notAvailable),
-    ("user-limit-reached", .limitReached(until: date("2026-11-24T00:00:00.000Z"))),
   ])
-  func problemsThatGiveNoHoldingAreResults(code: String, reason: RevealUnavailableReason)
+  func problemsThatGiveNoCouponCodeAreResults(code: String, reason: RevealUnavailableReason)
     async throws
   {
     let api = FakeAPI()
-    api.on("POST", "/v1/me/benefits/b-1/reveal", .problem(code))
-    #expect(try await makeClient(api).reveal(benefitId: "b-1") == .unavailable(reason))
+    api.on("POST", "/v1/me/coupon-codes", .problem(code))
+    #expect(try await makeClient(api).reveal(couponId: "c-1") == .unavailable(reason))
   }
 
   @Test func anUnknownConflictIsAnUnavailableResult() async throws {
     let api = FakeAPI()
     api.on(
-      "POST", "/v1/me/benefits/b-1/reveal",
+      "POST", "/v1/me/coupon-codes",
       Answer(
         status: 409,
         body: Data(
           #"{"type":"/problems/later","code":"later","title":"Conflict","status":409}"#.utf8)))
-    #expect(try await makeClient(api).reveal(benefitId: "b-1") == .unavailable(.other))
+    #expect(try await makeClient(api).reveal(couponId: "c-1") == .unavailable(.other))
   }
 
-  @Test func anUnknownBenefitThrowsOfferNotFound() async throws {
+  @Test func anUnknownCouponThrowsCouponNotFound() async throws {
     let api = FakeAPI()
-    api.on("POST", "/v1/me/benefits/b-1/reveal", .problem("benefit-not-found"))
-    let error = await veraHubError {
-      try await makeClient(api).reveal(benefitId: "b-1")
+    api.on("POST", "/v1/me/coupon-codes", .problem("coupon-not-found"))
+    let client = makeClient(api)
+    let error = await veraHubError { try await client.reveal(couponId: "c-1") }
+    #expect(error?.kind == .couponNotFound)
+    #expect(error?.status == 422)
+    // An id no coupon can have is not sent.
+    for id in ["", String(repeating: "a", count: 65), String(repeating: "e\u{301}", count: 40)] {
+      #expect(await veraHubError { try await client.reveal(couponId: id) }?.kind == .couponNotFound)
     }
-    #expect(error?.kind == .offerNotFound)
+    #expect(api.received("POST", "/v1/me/coupon-codes").count == 1)
   }
 }
 
