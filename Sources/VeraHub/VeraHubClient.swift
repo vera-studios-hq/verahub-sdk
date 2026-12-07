@@ -181,8 +181,9 @@ public final class VeraHubClient: Sendable {
   /// Reveals a coupon to the user: gives them a code, or tells why they cannot get one now.
   ///
   /// Reveal only when the user asks for a code. To show a code the user holds, read it from
-  /// ``OfferDetail/couponCodes``, ``couponCodes(pageSize:)``, or ``couponCode(couponCodeId:)``: a reveal
-  /// after the waiting period (``Coupon/nextRevealAt``) gives the user a new code. A reveal of a
+  /// ``OfferDetail/couponCodes``, ``couponCodes(pageSize:)``, or
+  /// ``couponCode(couponCodeId:)``: a reveal after the waiting period (``Coupon/nextRevealAt``)
+  /// gives the user a new code. A reveal of a
   /// coupon the user holds a code of returns that code, so a repeated or retried reveal never
   /// gives a second one.
   public func reveal(_ coupon: Coupon) async throws -> RevealResult {

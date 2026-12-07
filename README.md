@@ -84,10 +84,10 @@ offer, and a new code for it comes later (its `nextRevealAt`): revealing it answ
 `created: true`, which is the user's for good: revealing it again answers that code with
 `created: false`.
 
-To see your other states, pass options: `reveal: .unavailable(.soldOut)` answers every reveal as
-unavailable, `reveal: .rateLimited(retryAfter: 30)` refuses every
-reveal as too many in a short time ([Errors](#errors)), and `latency` sets the seconds each answer
-takes. `sentViews` lists the offer views the client has sent.
+To see your other states, pass options: `reveal: .unavailable(.soldOut)` answers every reveal of
+a coupon the user holds no code of as unavailable, `reveal: .rateLimited(retryAfter: 30)` refuses
+every reveal as too many in a short time ([Errors](#errors)), and `latency` sets the seconds each
+answer takes. `sentViews` lists the offer views the client has sent.
 
 ### Create the client for a signed-in user
 
