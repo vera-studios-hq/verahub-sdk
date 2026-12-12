@@ -39,7 +39,9 @@ android {
     abortOnError = true
     checkTestSources = false
     // The SDK declares the lowest versions of its dependencies on purpose; an app's newer ones win.
-    disable += setOf("GradleDependency", "NewerVersionAvailable")
+    // Whether a newer Gradle or Android Gradle plugin exists depends on the day, not the commit, so
+    // it would fail any commit sooner or later.
+    disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
   }
   publishing {
     singleVariant("release") { withSourcesJar() }
