@@ -4,8 +4,18 @@ import VeraHub
 import VeraHubPreview
 
 @Suite struct PreviewTests {
+  @Test func thePreviewTypesCanBeNamedThroughTheirModule() {
+    // No type is named like its module, so module-qualified names resolve: with a class named
+    // `VeraHubPreview`, `VeraHubPreview.X` would look up `X` in the class instead.
+    let server: VeraHubPreview.VeraHubPreviewServer = VeraHubPreview.VeraHubPreviewServer(
+      benefitKinds: [.coupon], latency: 0)
+    let behaviour: VeraHubPreview.VeraHubPreviewServer.RevealBehaviour = .succeed
+    #expect(behaviour == .succeed)
+    #expect(server.client.userId == "preview-user")
+  }
+
   @Test func showsTheSampleOffersAndCategoriesWithoutABackend() async throws {
-    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
+    let client = VeraHubPreviewServer(benefitKinds: [.coupon], latency: 0).client
     let offers = try await client.offers().loadNext()
     #expect(offers.map(\.brand.name) == ["Alpenwerk"])
     #expect(try await client.offers(category: "pets").loadNext().isEmpty)
@@ -17,7 +27,7 @@ import VeraHubPreview
   }
 
   @Test func theSampleListsArePagedByTheChosenPageSize() async throws {
-    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
+    let client = VeraHubPreviewServer(benefitKinds: [.coupon], latency: 0).client
     let offer = try #require(try await client.offers(pageSize: 1).loadNext().first)
     _ = try await client.reveal(offer.coupons[1])
 
@@ -35,14 +45,14 @@ import VeraHubPreview
   }
 
   @Test func codesAreVisiblyFake() async throws {
-    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
+    let client = VeraHubPreviewServer(benefitKinds: [.coupon], latency: 0).client
     let couponCodes = try await client.couponCodes().loadNext()
     #expect(couponCodes.count == 1)
     #expect(couponCodes.allSatisfy { $0.code.hasPrefix("PREVIEW-") })
   }
 
   @Test func revealGivesANewCodeOnceAndThenTheSameOne() async throws {
-    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
+    let client = VeraHubPreviewServer(benefitKinds: [.coupon], latency: 0).client
     let offer = try #require(try await client.offers().loadNext().first)
     let notHeld = offer.coupons[1]
 
@@ -64,7 +74,7 @@ import VeraHubPreview
   }
 
   @Test func aHeldCouponWithAWaitingPeriodAnswersTheHeldCode() async throws {
-    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
+    let client = VeraHubPreviewServer(benefitKinds: [.coupon], latency: 0).client
     let offer = try #require(try await client.offers().loadNext().first)
     let held = try #require(try await client.couponCodes().loadNext().first)
     // The sample: the first coupon is held, and a new code comes when its waiting period ends.
@@ -79,7 +89,7 @@ import VeraHubPreview
   }
 
   @Test func anUnknownCouponOrCouponCodeIsNotFound() async throws {
-    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
+    let client = VeraHubPreviewServer(benefitKinds: [.coupon], latency: 0).client
     do {
       _ = try await client.reveal(couponId: "nope")
       Issue.record("Expected couponNotFound")
@@ -95,7 +105,7 @@ import VeraHubPreview
   }
 
   @Test func aPreviewWithoutBenefitKindsFailsAsTheClientDoes() async throws {
-    let client = VeraHubPreview(benefitKinds: [], latency: 0).client
+    let client = VeraHubPreviewServer(benefitKinds: [], latency: 0).client
     do {
       _ = try await client.categories()
       Issue.record("Expected misconfigured")
@@ -105,8 +115,10 @@ import VeraHubPreview
   }
 
   @Test func revealCanAnswerUnavailableAndStillGivesAHeldCode() async throws {
-    let client = VeraHubPreview(benefitKinds: [.coupon], reveal: .unavailable(.soldOut), latency: 0)
-      .client
+    let client = VeraHubPreviewServer(
+      benefitKinds: [.coupon], reveal: .unavailable(.soldOut), latency: 0
+    )
+    .client
     let offer = try #require(try await client.offers().loadNext().first)
     #expect(try await client.reveal(offer.coupons[1]) == .unavailable(.soldOut))
     // As on a deployment, the user who holds a code of a sold-out coupon gets that code.
@@ -115,8 +127,10 @@ import VeraHubPreview
   }
 
   @Test func revealCanAnswerAReasonTheSdkDoesNotKnow() async throws {
-    let client = VeraHubPreview(benefitKinds: [.coupon], reveal: .unavailable(.other), latency: 0)
-      .client
+    let client = VeraHubPreviewServer(
+      benefitKinds: [.coupon], reveal: .unavailable(.other), latency: 0
+    )
+    .client
     let offer = try #require(try await client.offers().loadNext().first)
     #expect(try await client.reveal(offer.coupons[1]) == .unavailable(.other))
   }
@@ -125,7 +139,7 @@ import VeraHubPreview
     // A preview that starts in 2028, after the sample's own dates.
     let clock = RunawayClock(
       offset: Date(timeIntervalSince1970: 1_831_629_600).timeIntervalSinceNow)
-    let client = VeraHubPreview(
+    let client = VeraHubPreviewServer(
       benefitKinds: [.coupon], userId: "preview-user",
       consent: Consent(analytics: false, personalisation: false), reveal: .succeed, latency: 0,
       clock: clock
@@ -142,7 +156,7 @@ import VeraHubPreview
   }
 
   @Test func revealCanBeRateLimited() async throws {
-    let client = VeraHubPreview(
+    let client = VeraHubPreviewServer(
       benefitKinds: [.coupon], reveal: .rateLimited(retryAfter: 42), latency: 0
     ).client
     let offer = try #require(try await client.offers().loadNext().first)
@@ -160,7 +174,7 @@ import VeraHubPreview
 
   @Test func aShortRateLimitIsWaitedOutBeforeTheRevealThrows() async throws {
     let clock = RunawayClock()
-    let client = VeraHubPreview(
+    let client = VeraHubPreviewServer(
       benefitKinds: [.coupon], userId: "preview-user",
       consent: Consent(analytics: true, personalisation: true),
       reveal: .rateLimited(retryAfter: 2.5), latency: 0, clock: clock
@@ -182,7 +196,7 @@ import VeraHubPreview
   func anOutOfRangeRetryAfterIsKeptInTheAPIsRange(retryAfter: Double, expected: Double)
     async throws
   {
-    let client = VeraHubPreview(
+    let client = VeraHubPreviewServer(
       benefitKinds: [.coupon], userId: "preview-user",
       consent: Consent(analytics: true, personalisation: true),
       reveal: .rateLimited(retryAfter: retryAfter), latency: 0, clock: RunawayClock()
@@ -198,7 +212,7 @@ import VeraHubPreview
   }
 
   @Test func anUnknownOfferIsNotFound() async throws {
-    let client = VeraHubPreview(benefitKinds: [.coupon], latency: 0).client
+    let client = VeraHubPreviewServer(benefitKinds: [.coupon], latency: 0).client
     do {
       _ = try await client.offerDetail(offerId: "nope")
       Issue.record("Expected offerNotFound")
@@ -208,7 +222,7 @@ import VeraHubPreview
   }
 
   @Test func recordsTheViewsTheClientSends() async throws {
-    let preview = VeraHubPreview(
+    let preview = VeraHubPreviewServer(
       benefitKinds: [.coupon], userId: "preview-user",
       consent: Consent(analytics: true, personalisation: false),
       reveal: .succeed, latency: 0, clock: RunawayClock())

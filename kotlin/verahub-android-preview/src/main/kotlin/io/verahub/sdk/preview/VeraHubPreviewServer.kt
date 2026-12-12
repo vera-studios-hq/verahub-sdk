@@ -12,8 +12,9 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 
 /**
- * A [VeraHubClient] that answers from sample data, with no network and no backend: to build and
- * preview screens before your backend issues tokens.
+ * A stand-in for VeraHub whose [client] answers from sample data, with no network and no backend:
+ * to build and preview screens before your backend issues tokens. It records what the client sends
+ * it ([sentViews]).
  *
  * The sample data are the publisher spec's examples, the fixtures every VeraHub SDK is tested
  * against. Codes start with `PREVIEW-` and work in no shop. Use it in debug builds, Compose
@@ -23,12 +24,12 @@ import kotlinx.coroutines.CoroutineDispatcher
  * @Preview
  * @Composable
  * fun OfferListPreview() {
- *   val preview = remember { VeraHubPreview(setOf(BenefitKind.COUPON)) }
+ *   val preview = remember { VeraHubPreviewServer(setOf(BenefitKind.COUPON)) }
  *   OfferList(client = preview.client)
  * }
  * ```
  */
-public class VeraHubPreview
+public class VeraHubPreviewServer
 @InternalVeraHubApi
 public constructor(
   benefitKinds: Set<BenefitKind>,
@@ -77,7 +78,7 @@ public constructor(
     public val occurredAt: Instant,
   )
 
-  private val server = PreviewServer(reveal, latency, clock?.now() ?: Instant.now())
+  private val transport = PreviewTransport(reveal, latency, clock?.now() ?: Instant.now())
 
   /** The client to pass to your screens. */
   public val client: VeraHubClient =
@@ -86,7 +87,7 @@ public constructor(
       benefitKinds = benefitKinds,
       consent = consent,
       token = { "preview-token" },
-      transport = server,
+      transport = transport,
       clock = clock,
       dispatcher = dispatcher,
     )
@@ -116,5 +117,5 @@ public constructor(
    * seconds after the offer became visible.
    */
   public val sentViews: List<SentView>
-    get() = server.sentViews
+    get() = transport.sentViews
 }

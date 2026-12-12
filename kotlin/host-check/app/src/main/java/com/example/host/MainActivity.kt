@@ -9,7 +9,7 @@ import io.verahub.sdk.RevealResult
 import io.verahub.sdk.VeraHubClient
 import io.verahub.sdk.VeraHubEnvironment
 import io.verahub.sdk.VeraHubException
-import io.verahub.sdk.preview.VeraHubPreview
+import io.verahub.sdk.preview.VeraHubPreviewServer
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -33,7 +33,7 @@ class MainActivity : Activity() {
         "token from the app's backend"
       }
     live.signOut()
-    val client = VeraHubPreview(setOf(BenefitKind.COUPON)).client
+    val client = VeraHubPreviewServer(setOf(BenefitKind.COUPON)).client
     scope.launch {
       try {
         val offers = client.offers(pageSize = 10).loadNext()

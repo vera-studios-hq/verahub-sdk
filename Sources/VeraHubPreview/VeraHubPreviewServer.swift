@@ -5,8 +5,9 @@ import VeraHub
   import FoundationNetworking
 #endif
 
-/// A ``VeraHub/VeraHubClient`` that answers from sample data, with no network and no backend: to
-/// build and preview screens before your backend issues tokens.
+/// A stand-in for VeraHub whose ``client`` answers from sample data, with no network and no
+/// backend: to build and preview screens before your backend issues tokens. It records what the
+/// client sends it (``sentViews``).
 ///
 /// The sample data are the publisher spec's examples, the fixtures every VeraHub SDK is tested
 /// against. Codes start with `PREVIEW-` and work in no shop. Use it in debug builds, SwiftUI
@@ -14,10 +15,10 @@ import VeraHub
 ///
 /// ```swift
 /// #Preview {
-///   OfferList(client: VeraHubPreview(benefitKinds: [.coupon]).client)
+///   OfferList(client: VeraHubPreviewServer(benefitKinds: [.coupon]).client)
 /// }
 /// ```
-public final class VeraHubPreview: Sendable {
+public final class VeraHubPreviewServer: Sendable {
   /// What a reveal answers in the preview.
   public enum RevealBehaviour: Sendable, Hashable {
     /// A coupon the user holds no code of gives them a new one,
@@ -50,7 +51,7 @@ public final class VeraHubPreview: Sendable {
 
   /// The client to pass to your screens.
   public let client: VeraHubClient
-  private let server: PreviewServer
+  private let transport: PreviewTransport
 
   /// Creates a preview client.
   ///
@@ -76,16 +77,16 @@ public final class VeraHubPreview: Sendable {
     benefitKinds: Set<BenefitKind>, userId: String, consent: Consent, reveal: RevealBehaviour,
     latency: Double, clock: (any SDKClock)?
   ) {
-    let server = PreviewServer(reveal: reveal, latency: latency, now: clock?.now() ?? Date())
-    self.server = server
+    let transport = PreviewTransport(reveal: reveal, latency: latency, now: clock?.now() ?? Date())
+    self.transport = transport
     client = VeraHubClient(
       userId: userId, benefitKinds: benefitKinds, consent: consent,
-      token: { _ in "preview-token" }, transport: server, clock: clock)
+      token: { _ in "preview-token" }, transport: transport, clock: clock)
   }
 
   /// The offer views the client has sent so far: offers your app reported visible for a second.
   ///
   /// A view appears only after the one-second timer and the client's next send, up to about six
   /// seconds after the offer became visible.
-  public var sentViews: [SentView] { server.sentViews }
+  public var sentViews: [SentView] { transport.sentViews }
 }

@@ -28,8 +28,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * Answers the client's requests as the publisher API would, from the fixtures, and keeps what the
  * user reveals in memory.
  */
-internal class PreviewServer(
-  private val reveal: VeraHubPreview.RevealBehaviour,
+internal class PreviewTransport(
+  private val reveal: VeraHubPreviewServer.RevealBehaviour,
   private val latency: Duration,
   now: Instant,
 ) : Transport {
@@ -61,9 +61,9 @@ internal class PreviewServer(
         )
       }
       .toMutableList()
-  private val views = mutableListOf<VeraHubPreview.SentView>()
+  private val views = mutableListOf<VeraHubPreviewServer.SentView>()
 
-  val sentViews: List<VeraHubPreview.SentView>
+  val sentViews: List<VeraHubPreviewServer.SentView>
     get() = synchronized(lock) { views.toList() }
 
   override suspend fun send(request: HttpRequest): HttpResponse {
@@ -90,7 +90,7 @@ internal class PreviewServer(
         "Content-Type" to if (status < 400) "application/json" else "application/problem+json",
         "X-Request-Id" to "preview-${UUID.randomUUID().toString().take(8)}",
       )
-    if (status == 429 && reveal is VeraHubPreview.RevealBehaviour.RateLimited) {
+    if (status == 429 && reveal is VeraHubPreviewServer.RevealBehaviour.RateLimited) {
       // As a deployment sends it: whole seconds, at least 1; at most the day the client takes.
       val seconds = reveal.retryAfter.inWholeMilliseconds / 1000.0
       headers["Retry-After"] = ceil(seconds.coerceIn(1.0, 86_400.0)).toLong().toString()
@@ -191,7 +191,7 @@ internal class PreviewServer(
             event["occurredAt"]?.jsonPrimitive?.content?.let {
               runCatching { Instant.parse(it) }.getOrNull()
             } ?: Instant.now()
-          views += VeraHubPreview.SentView(offerId, feedId, occurredAt)
+          views += VeraHubPreviewServer.SentView(offerId, feedId, occurredAt)
         }
         204 to null
       }
@@ -216,7 +216,7 @@ internal class PreviewServer(
         .firstOrNull { it["id"]?.jsonPrimitive?.content == couponId }
         ?: return problem("coupon-not-found")
     // The reveal limit counts before anything else, as on a deployment.
-    if (reveal is VeraHubPreview.RevealBehaviour.RateLimited) return problem("rate-limited")
+    if (reveal is VeraHubPreviewServer.RevealBehaviour.RateLimited) return problem("rate-limited")
     // As the API answers: a code the user holds blocks a new one, held for good or the latest while
     // they wait for a new one (the sample's waiting period is taken as running), whatever has
     // happened to the coupon since.
@@ -226,7 +226,7 @@ internal class PreviewServer(
         return 200 to it
       }
     when (reveal) {
-      is VeraHubPreview.RevealBehaviour.Unavailable ->
+      is VeraHubPreviewServer.RevealBehaviour.Unavailable ->
         return when (reveal.reason) {
           RevealUnavailableReason.SoldOut -> problem("sold-out")
           RevealUnavailableReason.QuotaReached -> problem("quota-reached")
@@ -234,8 +234,8 @@ internal class PreviewServer(
           // A conflict this SDK version does not know, as a later API version could answer.
           else -> 409 to unknownConflict
         }
-      is VeraHubPreview.RevealBehaviour.RateLimited,
-      VeraHubPreview.RevealBehaviour.Succeed -> {}
+      is VeraHubPreviewServer.RevealBehaviour.RateLimited,
+      VeraHubPreviewServer.RevealBehaviour.Succeed -> {}
     }
     // The sample's coupon the user does not hold has no waiting period: its new code is theirs for
     // good.

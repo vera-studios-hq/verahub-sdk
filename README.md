@@ -36,8 +36,9 @@ dependency rule **Commit**; in `Package.swift`:
 
 ### Build a screen on sample data
 
-`VeraHubPreview` gives you a client that answers from sample offers, categories, and coupon
-codes, with no network and no token. Its codes start with `PREVIEW-` and work in no shop.
+In the module `VeraHubPreview`, `VeraHubPreviewServer` stands in for VeraHub: its `client` answers
+from sample offers, categories, and coupon codes, with no network and no token. Its codes start
+with `PREVIEW-` and work in no shop.
 
 ```swift
 import SwiftUI
@@ -71,7 +72,7 @@ struct OfferList: View {
 }
 
 #Preview {
-  OfferList(client: VeraHubPreview(benefitKinds: [.coupon]).client)
+  OfferList(client: VeraHubPreviewServer(benefitKinds: [.coupon]).client)
 }
 ```
 
@@ -281,8 +282,9 @@ the app you release. The SDK's types are in the package `io.verahub.sdk`, the pr
 
 ### Build a screen on sample data
 
-`VeraHubPreview` gives you a client that answers from sample offers, categories, and coupon
-codes, with no network and no token. Its codes start with `PREVIEW-` and work in no shop.
+`VeraHubPreviewServer` stands in for VeraHub: its `client` answers from sample offers,
+categories, and coupon codes, with no network and no token. Its codes start with `PREVIEW-` and
+work in no shop.
 
 ```kotlin
 @Composable
@@ -307,7 +309,7 @@ fun OfferList(client: VeraHubClient) {
 @Preview
 @Composable
 fun OfferListPreview() {
-  val preview = remember { VeraHubPreview(setOf(BenefitKind.COUPON)) }
+  val preview = remember { VeraHubPreviewServer(setOf(BenefitKind.COUPON)) }
   OfferList(preview.client)
 }
 ```
@@ -322,8 +324,11 @@ your other states, pass options:
 
 ```kotlin
 val kinds = setOf(BenefitKind.COUPON)
-VeraHubPreview(kinds, reveal = VeraHubPreview.RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut))
-VeraHubPreview(kinds, reveal = VeraHubPreview.RevealBehaviour.RateLimited(30.seconds))
+VeraHubPreviewServer(
+  kinds,
+  reveal = VeraHubPreviewServer.RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut),
+)
+VeraHubPreviewServer(kinds, reveal = VeraHubPreviewServer.RevealBehaviour.RateLimited(30.seconds))
 ```
 
 (`seconds` is `kotlin.time.Duration.Companion.seconds`), and `latency` for how long each answer

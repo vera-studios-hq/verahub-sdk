@@ -42,10 +42,10 @@ class TestClock(private val scope: TestScope, private val start: Instant = Insta
 
 class PreviewTest {
   private fun TestScope.preview(
-    reveal: VeraHubPreview.RevealBehaviour = VeraHubPreview.RevealBehaviour.Succeed,
+    reveal: VeraHubPreviewServer.RevealBehaviour = VeraHubPreviewServer.RevealBehaviour.Succeed,
     clock: TestClock = TestClock(this),
-  ): VeraHubPreview =
-    VeraHubPreview(
+  ): VeraHubPreviewServer =
+    VeraHubPreviewServer(
       setOf(BenefitKind.COUPON),
       "preview-user",
       Consent(analytics = true, personalisation = false),
@@ -57,8 +57,8 @@ class PreviewTest {
 
   /** [body] with a preview, signed out at the end, so its periodic send ends with the test. */
   private fun previewTest(
-    reveal: VeraHubPreview.RevealBehaviour = VeraHubPreview.RevealBehaviour.Succeed,
-    body: suspend TestScope.(VeraHubPreview, TestClock) -> Unit,
+    reveal: VeraHubPreviewServer.RevealBehaviour = VeraHubPreviewServer.RevealBehaviour.Succeed,
+    body: suspend TestScope.(VeraHubPreviewServer, TestClock) -> Unit,
   ) = runTest {
     val clock = TestClock(this)
     val preview = preview(reveal, clock)
@@ -163,9 +163,9 @@ class PreviewTest {
 
   @Test
   fun revealCanAnswerUnavailableAndStillGivesAHeldCode() =
-    previewTest(VeraHubPreview.RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut)) {
-      preview,
-      _ ->
+    previewTest(
+      VeraHubPreviewServer.RevealBehaviour.Unavailable(RevealUnavailableReason.SoldOut),
+    ) { preview, _ ->
       val offer = preview.client.offers().loadNext().first()
       assertEquals(
         RevealResult.Unavailable(RevealUnavailableReason.SoldOut),
@@ -181,7 +181,7 @@ class PreviewTest {
 
   @Test
   fun revealCanAnswerAReasonTheSdkDoesNotKnow() =
-    previewTest(VeraHubPreview.RevealBehaviour.Unavailable(RevealUnavailableReason.Other)) {
+    previewTest(VeraHubPreviewServer.RevealBehaviour.Unavailable(RevealUnavailableReason.Other)) {
       preview,
       _ ->
       val offer = preview.client.offers().loadNext().first()
@@ -209,7 +209,7 @@ class PreviewTest {
 
   @Test
   fun revealCanBeRateLimited() =
-    previewTest(VeraHubPreview.RevealBehaviour.RateLimited(42.seconds)) { preview, _ ->
+    previewTest(VeraHubPreviewServer.RevealBehaviour.RateLimited(42.seconds)) { preview, _ ->
       val offer = preview.client.offers().loadNext().first()
       val error = rateLimited { preview.client.reveal(offer.coupons[1]) }
       assertEquals(429, error.status)
@@ -220,7 +220,9 @@ class PreviewTest {
 
   @Test
   fun aShortRateLimitIsWaitedOutBeforeTheRevealThrows() =
-    previewTest(VeraHubPreview.RevealBehaviour.RateLimited(2500.milliseconds)) { preview, clock ->
+    previewTest(VeraHubPreviewServer.RevealBehaviour.RateLimited(2500.milliseconds)) {
+      preview,
+      clock ->
       val offer = preview.client.offers().loadNext().first()
       assertEquals(3.seconds, rateLimited { preview.client.reveal(offer.coupons[1]) }.retryAfter)
       assertEquals(2, clock.waits.count { it == 3.0 })
@@ -235,7 +237,7 @@ class PreviewTest {
         Duration.INFINITE to 1.days,
         400.days to 1.days,
       )) {
-      val preview = preview(VeraHubPreview.RevealBehaviour.RateLimited(retryAfter))
+      val preview = preview(VeraHubPreviewServer.RevealBehaviour.RateLimited(retryAfter))
       val offer = preview.client.offers().loadNext().first()
       assertEquals(
         expected,
@@ -267,7 +269,7 @@ class PreviewTest {
 
   @Test
   fun thePublicConstructorNeedsNoAndroid() {
-    val preview = VeraHubPreview(setOf(BenefitKind.COUPON))
+    val preview = VeraHubPreviewServer(setOf(BenefitKind.COUPON))
     assertEquals("preview-user", preview.client.userId)
     preview.client.signOut()
   }

@@ -7,17 +7,17 @@ import VeraHub
 
 /// Answers the client's requests as the publisher API would, from the fixtures, and keeps the
 /// coupon codes the user reveals in memory.
-final class PreviewServer: Transport, @unchecked Sendable {
+final class PreviewTransport: Transport, @unchecked Sendable {
   typealias Object = [String: Any]
 
-  private let reveal: VeraHubPreview.RevealBehaviour
+  private let reveal: VeraHubPreviewServer.RevealBehaviour
   private let latency: Double
   private let lock = NSLock()
   /// The user's coupon codes, newest first, as the coupon-code list carries them.
   private var couponCodes: [Object]
-  private var views: [VeraHubPreview.SentView] = []
+  private var views: [VeraHubPreviewServer.SentView] = []
 
-  init(reveal: VeraHubPreview.RevealBehaviour, latency: Double, now: Date) {
+  init(reveal: VeraHubPreviewServer.RevealBehaviour, latency: Double, now: Date) {
     self.reveal = reveal
     self.latency = latency
     // A waiting period ends a month after the preview started, so it is always ahead, as a
@@ -40,7 +40,7 @@ final class PreviewServer: Transport, @unchecked Sendable {
   /// When the sample's coupons end and its codes expire.
   private let later: String
 
-  var sentViews: [VeraHubPreview.SentView] { lock.locked { views } }
+  var sentViews: [VeraHubPreviewServer.SentView] { lock.locked { views } }
 
   func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
     if latency > 0 { try await Task.sleep(nanoseconds: UInt64(latency * 1_000_000_000)) }
@@ -150,7 +150,7 @@ final class PreviewServer: Transport, @unchecked Sendable {
         }
         let occurredAt = (event["occurredAt"] as? String).flatMap(Self.date) ?? Date()
         views.append(
-          VeraHubPreview.SentView(offerId: offerId, feedId: feedId, occurredAt: occurredAt))
+          VeraHubPreviewServer.SentView(offerId: offerId, feedId: feedId, occurredAt: occurredAt))
       }
       return (204, nil)
 
