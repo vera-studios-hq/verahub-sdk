@@ -79,6 +79,7 @@ object Deployment {
     VeraHubClient(
       environment,
       userId,
+      setOf(BenefitKind.COUPON),
       consent,
       { token(it) },
       UrlConnectionTransport,
@@ -97,6 +98,7 @@ object Deployment {
     Session(
       environment,
       userId,
+      setOf(BenefitKind.COUPON),
       tokenFor,
       UrlConnectionTransport,
       SystemClock,
@@ -193,11 +195,12 @@ class DeploymentTest {
       VeraHubException.Kind.USER_MISMATCH,
       veraHubException { session.data(Endpoint.get("consent")) }.kind,
     )
-    whereBuilt("GET", "/v1/me/holdings") {
+    whereBuilt("GET", "/v1/me/coupon-codes") {
       val mismatched =
         VeraHubClient(
           Deployment.environment,
           USER_B,
+          setOf(BenefitKind.COUPON),
           Consent(analytics = false, personalisation = false),
           { tokenOfA },
           @OptIn(InternalVeraHubApi::class) UrlConnectionTransport,
@@ -207,7 +210,7 @@ class DeploymentTest {
           Dispatchers.Default,
         )
       try {
-        val error = veraHubException { mismatched.holdings().loadNext() }
+        val error = veraHubException { mismatched.couponCodes().loadNext() }
         if (error.status == 501) throw error
         assertEquals(VeraHubException.Kind.USER_MISMATCH, error.kind)
       } finally {
@@ -227,9 +230,9 @@ class DeploymentTest {
 
   /**
    * The seeded test catalogue, as an app walks it: categories, every page of offers, an offer's
-   * detail from the list and by id, a reveal of each of its coupons, and the holdings. The user is
-   * new and has no country, so every coupon gives a new code, and the app's default country decides
-   * the offers. Their deletion ends the walk, also when it fails.
+   * detail from the list and by id, a reveal of each of its coupons, and its coupon codes, listed
+   * and read one by one. The user is new and has no country, so every coupon gives a new code, and
+   * the app's default country decides the offers. Their deletion ends the walk, also when it fails.
    */
   @Test
   fun theCatalogueCanBeBrowsedAndACouponRevealed() = runBlocking {
@@ -262,39 +265,43 @@ class DeploymentTest {
       assertTrue(all.isNotEmpty())
       assertEquals(all.size, all.map { it.id }.toSet().size)
       assertEquals(1, all.mapNotNull { it.feedId }.toSet().size)
-      val offer = all.firstOrNull { it.benefits.isNotEmpty() } ?: fail("No offer has a benefit")
+      val offer = all.firstOrNull { it.coupons.isNotEmpty() } ?: fail("No offer has a coupon")
       whereBuilt("GET", "/v1/me/offers/{offerId}") {
         val detail = client.offerDetail(offer)
         assertEquals(offer.id, detail.offer.id)
         assertEquals(offer.feedId, detail.offer.feedId)
+        assertTrue(detail.couponCodes.isEmpty())
         assertEquals(offer.id, client.offerDetail(offer.id).offer.id)
         assertEquals(offer.feedId, client.offerDetail(offer.id, offer.feedId).offer.feedId)
       }
-      val held = mutableSetOf<String>()
-      whereBuilt("POST", "/v1/me/benefits/{benefitId}/reveal") {
-        for (benefit in offer.benefits) {
-          val result = client.reveal(benefit)
-          if (result !is RevealResult.Revealed)
-            fail("The first reveal of ${benefit.id} for a new user answered $result")
-          assertEquals(benefit.id, result.holding.benefitId)
-          assertTrue(result.holding.coupon?.code?.isNotEmpty() == true)
-          assertNotNull(result.holding.clickOut)
-          held += result.holding.id
-          // A second reveal gives no new holding: the same one, or a cooldown.
-          when (val again = client.reveal(benefit)) {
-            is RevealResult.AlreadyHeld -> assertEquals(result.holding.id, again.holding.id)
-            is RevealResult.Cooldown -> assertEquals(result.holding.id, again.holding.id)
-            else -> fail("A second reveal of ${benefit.id} answered $again")
-          }
+      val held = mutableMapOf<String, CouponCode>()
+      whereBuilt("POST", "/v1/me/coupon-codes") {
+        for (coupon in offer.coupons) {
+          val result = client.reveal(coupon)
+          if (result !is RevealResult.Revealed || !result.created)
+            fail("The first reveal of ${coupon.id} for a new user answered $result")
+          val couponCode = result.couponCode
+          assertEquals(coupon.id, couponCode.coupon.id)
+          assertEquals(offer.id, couponCode.offer.id)
+          assertTrue(couponCode.code.isNotEmpty())
+          held[couponCode.id] = couponCode
+          // A second reveal gives no new code: the one the user holds.
+          val again = client.reveal(coupon)
+          if (again !is RevealResult.Revealed || again.created)
+            fail("A second reveal of ${coupon.id} answered $again")
+          assertEquals(couponCode.id, again.couponCode.id)
         }
         assertTrue(held.isNotEmpty(), "The test offer has no coupon")
+        assertEquals(held.keys, client.offerDetail(offer).couponCodes.map { it.id }.toSet())
       }
-      whereBuilt("GET", "/v1/me/holdings") {
-        val holdings = client.holdings()
-        val entries = mutableListOf<HoldingEntry>()
-        while (!holdings.isComplete) entries += holdings.loadNext()
-        assertEquals(held, entries.map { it.id }.toSet())
-        assertTrue(entries.all { it.holding.coupon != null })
+      whereBuilt("GET", "/v1/me/coupon-codes") {
+        val couponCodes = client.couponCodes()
+        val listed = mutableListOf<CouponCode>()
+        while (!couponCodes.isComplete) listed += couponCodes.loadNext()
+        assertEquals(held.keys, listed.map { it.id }.toSet())
+      }
+      whereBuilt("GET", "/v1/me/coupon-codes/{couponCodeId}") {
+        for ((id, couponCode) in held) assertEquals(couponCode.code, client.couponCode(id).code)
       }
     }
   }

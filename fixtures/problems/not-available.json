@@ -3,5 +3,5 @@
   "code": "not-available",
   "title": "Conflict",
   "status": 409,
-  "detail": "This benefit is not available."
+  "detail": "This coupon exists but cannot be revealed for this user now, for example because it has ended or is not for the user's country."
 }

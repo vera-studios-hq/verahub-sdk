@@ -6,10 +6,10 @@ import kotlin.time.Duration
  * What the client's calls throw. Branch on [kind]; show users your own words, not [message], which
  * is for developers.
  *
- * A reveal that does not give the user a holding is not an exception: it is a [RevealResult]. An
- * exception thrown by your token callback is rethrown unchanged by the call that needed the token;
- * the client calls the callback again for a later call, and, after growing pauses, for its own
- * background sends.
+ * A reveal that does not give the user a coupon code is not an exception: it is a [RevealResult].
+ * An exception thrown by your token callback is rethrown unchanged by the call that needed the
+ * token, except a cancellation of its own, which is [Kind.UNEXPECTED]; the client calls the
+ * callback again for a later call, and, after growing pauses, for its own background sends.
  */
 public class VeraHubException
 internal constructor(
@@ -70,12 +70,18 @@ internal constructor(
        */
       @JvmField public val USER_MISMATCH: Kind = Kind("USER_MISMATCH")
 
-      /** The offer or benefit is no longer listed for the user. Reload the list. */
+      /** The offer is no longer listed for the user. Reload the list. */
       @JvmField public val OFFER_NOT_FOUND: Kind = Kind("OFFER_NOT_FOUND")
+
+      /** No coupon has this id. Reload the offer. */
+      @JvmField public val COUPON_NOT_FOUND: Kind = Kind("COUPON_NOT_FOUND")
+
+      /** The user holds no coupon code with this id. Reload the user's coupon codes. */
+      @JvmField public val COUPON_CODE_NOT_FOUND: Kind = Kind("COUPON_CODE_NOT_FOUND")
 
       /**
        * VeraHub can no longer continue this list. Start a new one with [VeraHubClient.offers] or
-       * [VeraHubClient.holdings].
+       * [VeraHubClient.couponCodes].
        */
       @JvmField public val LIST_EXPIRED: Kind = Kind("LIST_EXPIRED")
 
@@ -83,9 +89,9 @@ internal constructor(
       @JvmField public val SDK_UNSUPPORTED: Kind = Kind("SDK_UNSUPPORTED")
 
       /**
-       * The client is set up wrongly: an invalid `userId`, a token callback that returns an empty
-       * value or one with characters a token cannot have, or tokens VeraHub refuses, such as tokens
-       * of another environment. The message says which.
+       * The client is set up wrongly: an invalid `userId`, no benefit kind stated, a token callback
+       * that returns an empty value or one with characters a token cannot have, or tokens VeraHub
+       * refuses, such as tokens of another environment. The message says which.
        */
       @JvmField public val MISCONFIGURED: Kind = Kind("MISCONFIGURED")
 

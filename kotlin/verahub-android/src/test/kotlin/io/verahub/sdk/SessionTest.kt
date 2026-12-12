@@ -17,38 +17,38 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The API as it treats tokens: each token belongs to one user, and `VeraHub-Expected-User` naming
- * someone else is refused. Each user's holdings are their own.
+ * someone else is refused. Each user's coupon codes are their own.
  */
 fun usersApi(tokens: Map<String, String>, expired: Set<String> = emptySet()): FakeApi {
   val api = FakeApi()
-  api.on("GET", "/v1/me/holdings") { request ->
+  api.on("GET", "/v1/me/coupon-codes") { request ->
     val token = request.token
     val owner = tokens[token] ?: return@on Answer.problem("user-token-invalid")
     if (token in expired) return@on Answer.problem("user-token-expired")
     val expected = request.header("VeraHub-Expected-User")
     if (expected != null && expected != owner) return@on Answer.problem("user-mismatch")
-    Answer.okJson(holdingsPage(code = "CODE-OF-$owner"))
+    Answer.okJson(couponCodesPage(code = "CODE-OF-$owner"))
   }
   return api
 }
 
-fun holdingsPage(code: String): String =
-  lastPage("responses/listHoldings.200").replace("ALPEN-7K4Q-92XD", code)
+fun couponCodesPage(code: String): String =
+  lastPage("responses/listCouponCodes.200").replace("ALPEN-7K4Q-92XD", code)
 
 class SessionTest : ApiTest() {
   @Test
-  fun aSecondUserNeverSeesTheFirstUsersHoldings() = runClientTest {
+  fun aSecondUserNeverSeesTheFirstUsersCouponCodes() = runClientTest {
     val api = usersApi(mapOf("token-a" to "user-a", "token-b" to "user-b"))
     val first = makeClient(api, userId = "user-a", token = TokenCallback("token-a"))
-    assertEquals("CODE-OF-user-a", first.holdings().loadNext().first().holding.coupon?.code)
+    assertEquals("CODE-OF-user-a", first.couponCodes().loadNext().first().code)
     first.signOut()
 
     // The second user's client gets a callback that still returns the first user's token.
     val second = makeClient(api, userId = "user-b", token = TokenCallback("token-a", "token-b"))
-    assertEquals(Kind.USER_MISMATCH, veraHubException { second.holdings().loadNext() }.kind)
+    assertEquals(Kind.USER_MISMATCH, veraHubException { second.couponCodes().loadNext() }.kind)
 
     // Once the callback returns the right token, the second user sees their own.
-    assertEquals("CODE-OF-user-b", second.holdings().loadNext().first().holding.coupon?.code)
+    assertEquals("CODE-OF-user-b", second.couponCodes().loadNext().first().code)
     second.signOut()
   }
 
@@ -69,7 +69,7 @@ class SessionTest : ApiTest() {
     gate.complete(Unit)
 
     assertEquals(Kind.SIGNED_OUT, (pending.await().exceptionOrNull() as VeraHubException).kind)
-    assertEquals(Kind.SIGNED_OUT, veraHubException { client.holdings().loadNext() }.kind)
+    assertEquals(Kind.SIGNED_OUT, veraHubException { client.couponCodes().loadNext() }.kind)
   }
 
   @Test
@@ -94,7 +94,7 @@ class SessionTest : ApiTest() {
     val token = TokenCallback("token-a")
     val client = makeClient(api, userId = "user-a", token = token)
 
-    (1..3).map { async { client.holdings().loadNext() } }.awaitAll()
+    (1..3).map { async { client.couponCodes().loadNext() } }.awaitAll()
 
     assertEquals(1, token.calls)
     client.signOut()
@@ -106,9 +106,9 @@ class SessionTest : ApiTest() {
     val token = TokenCallback("old", "new")
     val client = makeClient(api, userId = "user-a", token = token)
 
-    assertEquals(1, client.holdings().loadNext().size)
+    assertEquals(1, client.couponCodes().loadNext().size)
     assertEquals(2, token.calls)
-    assertEquals(listOf("old", "new"), api.received("GET", "/v1/me/holdings").map { it.token })
+    assertEquals(listOf("old", "new"), api.received("GET", "/v1/me/coupon-codes").map { it.token })
     client.signOut()
   }
 
@@ -117,9 +117,9 @@ class SessionTest : ApiTest() {
     val api = usersApi(mapOf("old" to "user-a", "new" to "user-a"), expired = setOf("old"))
     val token = TokenCallback("old", "new")
     val client = makeClient(api, userId = "user-a", token = token)
-    client.holdings().loadNext()
+    client.couponCodes().loadNext()
 
-    (1..2).map { async { client.holdings().loadNext() } }.awaitAll()
+    (1..2).map { async { client.couponCodes().loadNext() } }.awaitAll()
     assertEquals(2, token.calls)
     client.signOut()
   }
@@ -128,10 +128,10 @@ class SessionTest : ApiTest() {
   fun aCallbackThatKeepsReturningExpiredTokensFailsAfterOneRefresh() = runClientTest {
     val api = usersApi(mapOf("old" to "user-a"), expired = setOf("old"))
     val client = makeClient(api, userId = "user-a", token = TokenCallback("old"))
-    val error = veraHubException { client.holdings().loadNext() }
+    val error = veraHubException { client.couponCodes().loadNext() }
     assertEquals(Kind.MISCONFIGURED, error.kind)
     assertEquals("user-token-expired", error.problemCode)
-    assertEquals(2, api.received("GET", "/v1/me/holdings").size)
+    assertEquals(2, api.received("GET", "/v1/me/coupon-codes").size)
     client.signOut()
   }
 
@@ -167,7 +167,7 @@ class SessionTest : ApiTest() {
           "token-a"
         },
       )
-    val first = async { runCatching { client.holdings().loadNext() } }
+    val first = async { runCatching { client.couponCodes().loadNext() } }
     settle()
     first.cancel()
     settle()
@@ -175,7 +175,7 @@ class SessionTest : ApiTest() {
     settle()
     assertEquals(1, calls)
 
-    assertEquals(1, client.holdings().loadNext().size)
+    assertEquals(1, client.couponCodes().loadNext().size)
     assertEquals(2, calls)
     client.signOut()
   }
@@ -186,17 +186,17 @@ class SessionTest : ApiTest() {
     val log = LogLines()
     val client =
       makeClient(api, userId = "user-a", token = TokenCallback("secret-token\n"), log = log)
-    val error = veraHubException { client.holdings().loadNext() }
+    val error = veraHubException { client.couponCodes().loadNext() }
     assertEquals(Kind.MISCONFIGURED, error.kind)
     assertTrue("secret-token" !in error.message.orEmpty(), error.message)
-    assertTrue(api.received("GET", "/v1/me/holdings").isEmpty())
+    assertTrue(api.received("GET", "/v1/me/coupon-codes").isEmpty())
 
     val refreshed =
       makeClient(api, userId = "user-a", token = TokenCallback("old", "new-secret\r\n"), log = log)
-    val refreshError = veraHubException { refreshed.holdings().loadNext() }
+    val refreshError = veraHubException { refreshed.couponCodes().loadNext() }
     assertEquals(Kind.MISCONFIGURED, refreshError.kind)
     assertTrue("new-secret" !in refreshError.message.orEmpty(), refreshError.message)
-    assertEquals(1, api.received("GET", "/v1/me/holdings").size)
+    assertEquals(1, api.received("GET", "/v1/me/coupon-codes").size)
     pass(6.0)
     for (line in log.lines) assertTrue("secret" !in line, line)
     client.signOut()
@@ -209,8 +209,8 @@ class SessionTest : ApiTest() {
     val token = TokenCallback("token-a\n", "token-a")
     val client = makeClient(api, userId = "user-a", token = token)
 
-    assertEquals(Kind.MISCONFIGURED, veraHubException { client.holdings().loadNext() }.kind)
-    assertEquals(1, client.holdings().loadNext().size)
+    assertEquals(Kind.MISCONFIGURED, veraHubException { client.couponCodes().loadNext() }.kind)
+    assertEquals(1, client.couponCodes().loadNext().size)
     assertEquals(2, token.calls)
     client.signOut()
   }
@@ -219,10 +219,10 @@ class SessionTest : ApiTest() {
   fun anAnswerThatIsNotJsonNeverPutsItsTextInTheLogOrTheError() = runClientTest {
     val api = FakeApi()
     val truncated = "{\"coupon\":{\"code\":\"LEAKED-7K4Q\""
-    api.on("POST", "/v1/me/benefits/b-1/reveal", Answer(200, truncated))
+    api.on("POST", "/v1/me/coupon-codes", Answer(200, truncated))
     val log = LogLines()
     val client = makeClient(api, log = log)
-    val error = veraHubException { client.reveal("b-1") }
+    val error = veraHubException { client.reveal("c-1") }
     assertEquals(Kind.UNEXPECTED, error.kind)
     assertTrue("LEAKED-7K4Q" !in error.message.orEmpty(), error.message)
     pass(6.0)
@@ -235,20 +235,20 @@ class SessionTest : ApiTest() {
   fun theLogNamesEachRequestByThePathItWasSentTo() = runClientTest {
     val api = FakeApi()
     api.on("GET", "/v1/me/offers/a/b%?x é", Answer.ok("responses/getOffer.200"))
-    api.on("POST", "/v1/me/benefits/b-1/reveal", Answer.ok("responses/revealBenefit.200"))
+    api.on("POST", "/v1/me/coupon-codes", Answer(201, fixture("responses/revealCoupon.201")))
     val log = LogLines()
     val client = makeClient(api, log = log)
     client.offerDetail("a/b%?x é")
-    client.reveal("b-1")
+    client.reveal("c-1")
     // Each segment encoded byte by byte (RFC 3986): `/` %2F, `%` %25, `?` %3F, space %20, é %C3%A9.
     val detail = "GET /v1/me/offers/a%2Fb%25%3Fx%20%C3%A9"
     assertEquals(detail, "GET " + api.received("GET", "/v1/me/offers/a/b%?x é").single().rawPath)
     assertTrue(log.lines.any { it.startsWith("$detail: 200") }, "${log.lines}")
     assertTrue(
-      log.lines.any { it.startsWith("POST /v1/me/benefits/b-1/reveal: 200") },
+      log.lines.any { it.startsWith("POST /v1/me/coupon-codes: 201") },
       "${log.lines}",
     )
-    for (line in log.lines) assertTrue("benefitKinds" !in line && "feedId" !in line, line)
+    for (line in log.lines) assertTrue("coupon\"" !in line && "feedId" !in line, line)
     client.signOut()
   }
 
@@ -286,7 +286,6 @@ class SessionTest : ApiTest() {
         "request-invalid" to Kind.UNEXPECTED,
         "cursor-invalid" to Kind.UNEXPECTED,
         "internal-server-error" to Kind.SERVICE_UNAVAILABLE,
-        "temporarily-unavailable" to Kind.SERVICE_UNAVAILABLE,
         "rate-limited" to Kind.RATE_LIMITED,
       )
     for ((code, kind) in cases) {
@@ -356,11 +355,11 @@ class SessionTest : ApiTest() {
     val api = FakeApi()
     api.on(
       "POST",
-      "/v1/me/benefits/b-1/reveal",
+      "/v1/me/coupon-codes",
       Answer.problem("rate-limited", headers = mapOf("Retry-After" to "45")),
     )
     val client = makeClient(api)
-    val error = veraHubException { client.reveal("b-1") }
+    val error = veraHubException { client.reveal("c-1") }
     assertEquals(Kind.RATE_LIMITED, error.kind)
     assertEquals("rate-limited", error.problemCode)
     // The API's detail reaches the developer: a refused credential is limited the same way.
@@ -370,7 +369,7 @@ class SessionTest : ApiTest() {
       ),
     )
     assertEquals(45.seconds, error.retryAfter)
-    assertEquals(1, api.received("POST", "/v1/me/benefits/b-1/reveal").size)
+    assertEquals(1, api.received("POST", "/v1/me/coupon-codes").size)
     client.signOut()
   }
 
@@ -444,11 +443,11 @@ class SessionTest : ApiTest() {
   @Test
   fun logsNeverContainATokenOrACode() = runClientTest {
     val api = usersApi(mapOf("secret-token" to "u-1"))
-    api.on("POST", "/v1/me/benefits/b-1/reveal", Answer.ok("responses/revealBenefit.200"))
+    api.on("POST", "/v1/me/coupon-codes", Answer(201, fixture("responses/revealCoupon.201")))
     val log = LogLines()
     val client = makeClient(api, token = TokenCallback("secret-token"), log = log)
-    client.holdings().loadNext()
-    client.reveal("b-1")
+    client.couponCodes().loadNext()
+    client.reveal("c-1")
     pass(6.0)
     assertTrue(log.lines.isNotEmpty())
     for (line in log.lines) {

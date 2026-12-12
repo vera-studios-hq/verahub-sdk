@@ -1,12 +1,17 @@
 package io.verahub.sdk
 
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
 /** The check the fake API runs on every request: the API refuses what its spec does not define. */
 class SpecCheckTest {
   private val spec = Spec.publisher
+  private val kinds = mapOf("VeraHub-Benefit-Kinds" to "coupon")
 
   @Test
   fun aRequestTheSpecDefinesPasses() {
@@ -15,8 +20,9 @@ class SpecCheckTest {
       spec.violations(
         "GET",
         "/v1/me/offers",
-        mapOf("benefitKinds" to listOf("coupon"), "cursor" to listOf("c-2")),
+        mapOf("cursor" to listOf("c-2")),
         null,
+        kinds,
       ),
     )
     assertEquals(
@@ -26,6 +32,7 @@ class SpecCheckTest {
         "/v1/me/consent",
         emptyMap(),
         """{"analytics":true,"personalisation":false}""",
+        kinds,
       ),
     )
   }
@@ -37,16 +44,48 @@ class SpecCheckTest {
       spec.violations(
         "GET",
         "/v1/me/offers/o-1",
-        mapOf("benefitKinds" to listOf("coupon"), "sort" to listOf("new")),
+        mapOf("sort" to listOf("new")),
         null,
+        kinds,
       ),
     )
   }
 
   @Test
   fun aMissingRequiredQueryParameterIsAViolation() {
+    // No operation of the publisher spec has a required query parameter; a copy gets one.
+    val document = json(File(repositoryRoot, "spec/publisher.json").readText()).jsonObject
+    val categories =
+      document["paths"]!!.jsonObject["/v1/me/categories"]!!.jsonObject["get"]!!.jsonObject
+    val required =
+      json("""{"name":"region","in":"query","required":true,"schema":{"type":"string"}}""")
+    val withRequired =
+      categories.with(
+        "parameters" to JsonArray(categories["parameters"]!!.jsonArray + required),
+      )
+    val changed =
+      document.with(
+        "paths" to
+          document["paths"]!!
+            .jsonObject
+            .with(
+              "/v1/me/categories" to
+                document["paths"]!!
+                  .jsonObject["/v1/me/categories"]!!
+                  .jsonObject
+                  .with("get" to withRequired),
+            ),
+      )
     assertEquals(
-      listOf("GET /v1/me/categories: required query parameter benefitKinds is missing"),
+      listOf("GET /v1/me/categories: required query parameter region is missing"),
+      Spec(changed).violations("GET", "/v1/me/categories", emptyMap(), null, kinds),
+    )
+  }
+
+  @Test
+  fun aMissingRequiredHeaderIsAViolation() {
+    assertEquals(
+      listOf("GET /v1/me/categories: required header VeraHub-Benefit-Kinds is missing"),
       spec.violations("GET", "/v1/me/categories", emptyMap(), null),
     )
   }
@@ -55,7 +94,13 @@ class SpecCheckTest {
   fun anUnknownBenefitKindIsAViolation() {
     assertTrue(
       spec
-        .violations("GET", "/v1/me/categories", mapOf("benefitKinds" to listOf("voucher")), null)
+        .violations(
+          "GET",
+          "/v1/me/categories",
+          emptyMap(),
+          null,
+          mapOf("VeraHub-Benefit-Kinds" to "voucher"),
+        )
         .isNotEmpty(),
     )
   }
@@ -69,6 +114,7 @@ class SpecCheckTest {
         "/v1/me/consent",
         emptyMap(),
         """{"analytics":true,"personalisation":false,"updatedAt":null}""",
+        kinds,
       ),
     )
     assertEquals(
@@ -78,6 +124,7 @@ class SpecCheckTest {
         "/v1/me/events",
         emptyMap(),
         """{"sentAt":"2026-11-29T10:00:00Z","events":[{"id":"e-1","name":"offerViewed","occurredAt":"2026-11-29T09:59:58Z","properties":{"offerId":"o-1"},"extra":1}]}""",
+        kinds,
       ),
     )
   }
@@ -94,7 +141,7 @@ class SpecCheckTest {
   fun anEmptyPathParameterIsAViolation() {
     assertEquals(
       listOf("GET /v1/me/offers/ is not in the spec"),
-      spec.violations("GET", "/v1/me/offers/", mapOf("benefitKinds" to listOf("coupon")), null),
+      spec.violations("GET", "/v1/me/offers/", emptyMap(), null, kinds),
     )
   }
 
@@ -105,8 +152,9 @@ class SpecCheckTest {
       spec.violations(
         "GET",
         "/v1/me/offers/${"a".repeat(65)}",
-        mapOf("benefitKinds" to listOf("coupon")),
+        emptyMap(),
         null,
+        kinds,
       ),
     )
     // 64 characters, each sent as two encoded bytes.
@@ -115,8 +163,9 @@ class SpecCheckTest {
       spec.violations(
         "GET",
         "/v1/me/offers/${"%C3%A4".repeat(64)}",
-        mapOf("benefitKinds" to listOf("coupon")),
+        emptyMap(),
         null,
+        kinds,
       ),
     )
   }

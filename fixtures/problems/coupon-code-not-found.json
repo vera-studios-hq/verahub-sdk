@@ -1,0 +1,7 @@
+{
+  "type": "/problems/coupon-code-not-found",
+  "code": "coupon-code-not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "This user has no such coupon code."
+}

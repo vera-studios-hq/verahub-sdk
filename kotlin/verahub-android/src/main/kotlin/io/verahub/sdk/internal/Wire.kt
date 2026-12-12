@@ -1,25 +1,19 @@
 package io.verahub.sdk.internal
 
-import io.verahub.sdk.Benefit
-import io.verahub.sdk.BenefitForUser
-import io.verahub.sdk.BenefitKind
 import io.verahub.sdk.Brand
 import io.verahub.sdk.CategorySummary
 import io.verahub.sdk.ClickOut
+import io.verahub.sdk.Coupon
+import io.verahub.sdk.CouponCode
+import io.verahub.sdk.CouponCodeCoupon
+import io.verahub.sdk.CouponCodeOffer
 import io.verahub.sdk.FeedLoad
-import io.verahub.sdk.HeldBenefit
-import io.verahub.sdk.HeldOffer
-import io.verahub.sdk.Holding
-import io.verahub.sdk.HoldingCoupon
-import io.verahub.sdk.HoldingEntry
 import io.verahub.sdk.Offer
 import io.verahub.sdk.OfferCategory
 import io.verahub.sdk.OfferDetail
 import io.verahub.sdk.OfferImages
 import io.verahub.sdk.RemoteImage
-import io.verahub.sdk.RevealResult
 import io.verahub.sdk.RevealUnavailableReason
-import io.verahub.sdk.VeraHubException
 import java.time.Instant
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -51,22 +45,19 @@ internal object Wire {
         },
     )
 
-  /** `null` for a kind this SDK version cannot show. */
-  private fun benefit(json: JsonObject): Benefit? {
-    val kind = BenefitKind(json.string("kind"))
-    val benefit =
-      Benefit(
-        id = json.string("id"),
-        kind = kind,
-        valueText = json.string("valueText"),
-        title = json.string("title"),
-        conditions = json.stringOrNull("conditions"),
-        endsAt = json.instantOrNull("endsAt"),
-      )
-    return benefit.takeIf { kind in BenefitKind.supported }
-  }
+  private fun coupon(json: JsonObject, feed: FeedLoad?): Coupon =
+    Coupon(
+      id = json.string("id"),
+      title = json.string("title"),
+      valueText = json.string("valueText"),
+      conditions = json.stringOrNull("conditions"),
+      endsAt = json.instantOrNull("endsAt"),
+      nextRevealAt = json.instantOrNull("nextRevealAt"),
+      clickOut = clickOut(json.obj("clickOut")),
+      feed = feed,
+    )
 
-  fun offer(json: JsonObject, feed: FeedLoad?): Offer {
+  fun offer(json: JsonObject, feed: FeedLoad?, log: Log): Offer {
     val images = json.obj("images")
     return Offer(
       id = json.string("id"),
@@ -86,7 +77,8 @@ internal object Wire {
           val category = JsonRead.obj(it, "a category")
           OfferCategory(key = category.string("key"), name = category.string("name"))
         },
-      benefits = json.array("benefits").mapNotNull { benefit(JsonRead.obj(it, "a benefit")) },
+      // One coupon this SDK version cannot read is skipped, not the offer.
+      coupons = json.array("coupons").readable("an offer's coupons", log) { coupon(it, feed) },
       feed = feed,
     )
   }
@@ -98,97 +90,60 @@ internal object Wire {
       offerCount = json.int("offerCount"),
     )
 
-  private fun clickOut(json: JsonObject?): ClickOut? = json?.let { ClickOut(url = it.url("url")) }
+  private fun clickOut(json: JsonObject): ClickOut = ClickOut(url = json.url("url"))
 
-  /** `null` for a kind this SDK version cannot show. */
-  fun holding(json: JsonObject): Holding? {
-    val kind = BenefitKind(json.string("kind"))
-    val holding =
-      Holding(
-        id = json.string("id"),
-        kind = kind,
-        benefitId = json.string("benefitId"),
-        offerId = json.string("offerId"),
-        heldAt = json.instant("heldAt"),
-        expiresAt = json.instantOrNull("expiresAt"),
-        isExpired = json.bool("expired"),
-        clickOut = clickOut(json.objOrNull("clickOut")),
-        coupon = json.objOrNull("coupon")?.let { HoldingCoupon(code = it.string("code")) },
-      )
-    return holding.takeIf { kind in BenefitKind.supported }
-  }
-
-  /** `null` for a holding of a kind this SDK version cannot show. */
-  fun holdingEntry(json: JsonObject): HoldingEntry? {
-    val holding = holding(json.obj("holding"))
-    val benefit = json.obj("benefit")
+  fun couponCode(json: JsonObject): CouponCode {
+    val coupon = json.obj("coupon")
     val offer = json.obj("offer")
-    val heldBenefit =
-      HeldBenefit(
-        valueText = benefit.string("valueText"),
-        title = benefit.string("title"),
-        conditions = benefit.stringOrNull("conditions"),
-      )
-    val heldOffer =
-      HeldOffer(
-        id = offer.string("id"),
-        isListed = offer.bool("listed"),
-        brand = brand(offer.obj("brand")),
-      )
-    return holding?.let { HoldingEntry(holding = it, benefit = heldBenefit, offer = heldOffer) }
-  }
-
-  fun offerDetail(json: JsonObject, feed: FeedLoad?): OfferDetail {
-    val offer = offer(json.obj("offer"), feed)
-    val user = json.obj("user")
-    val shown = offer.benefits.map { it.id }.toSet()
-    return OfferDetail(
-      offer = offer,
-      benefits =
-        user
-          .array("benefits")
-          .map { JsonRead.obj(it, "a benefit for the user") }
-          .filter { it.string("benefitId") in shown }
-          .map {
-            BenefitForUser(
-              benefitId = it.string("benefitId"),
-              nextRevealAt = it.instantOrNull("nextRevealAt"),
-              clickOut = clickOut(it.objOrNull("clickOut")),
-            )
-          },
-      holdings = user.array("holdings").mapNotNull { holdingEntry(JsonRead.obj(it, "a holding")) },
+    return CouponCode(
+      id = json.string("id"),
+      code = json.string("code"),
+      revealedAt = json.instant("revealedAt"),
+      expiresAt = json.instantOrNull("expiresAt"),
+      isExpired = json.bool("expired"),
+      clickOut = clickOut(json.obj("clickOut")),
+      coupon =
+        CouponCodeCoupon(
+          id = coupon.string("id"),
+          title = coupon.string("title"),
+          valueText = coupon.string("valueText"),
+          conditions = coupon.stringOrNull("conditions"),
+          endsAt = coupon.instantOrNull("endsAt"),
+          nextRevealAt = coupon.instantOrNull("nextRevealAt"),
+        ),
+      offer =
+        CouponCodeOffer(
+          id = offer.string("id"),
+          isListed = offer.bool("listed"),
+          brand = brand(offer.obj("brand")),
+        ),
     )
   }
 
-  fun revealResult(json: JsonObject): RevealResult {
-    val wireHolding = json.obj("holding")
-    val nextRevealAt = json.instantOrNull("nextRevealAt")
-    val outcome = json.string("outcome")
-    val holding =
-      holding(wireHolding)
-        ?: throw VeraHubException(
-          VeraHubException.Kind.UNEXPECTED,
-          "VeraHub revealed a ${wireHolding.string("kind")} holding, which this SDK version cannot show.",
-        )
-    return when (outcome) {
-      "already-held" -> RevealResult.AlreadyHeld(holding, nextRevealAt)
-      "cooldown" ->
-        if (nextRevealAt != null) RevealResult.Cooldown(holding, nextRevealAt)
-        else RevealResult.AlreadyHeld(holding, null)
-      // `allocated`, and an outcome this version does not know, which the spec says is a success.
-      else -> RevealResult.Revealed(holding, nextRevealAt)
-    }
-  }
+  /** The detail is the offer itself with the user's coupon codes from it. */
+  fun offerDetail(json: JsonObject, feed: FeedLoad?, log: Log): OfferDetail =
+    OfferDetail(
+      offer = offer(json, feed, log),
+      couponCodes =
+        json.array("couponCodes").readable("an offer's coupon codes", log, ::couponCode),
+    )
 
   /** The reason a reveal's problem stands for, or `null` for a problem that is an error. */
   fun unavailableReason(problem: Problem): RevealUnavailableReason? =
-    when (problem.code) {
-      "sold-out" -> RevealUnavailableReason.SoldOut
-      "quota-reached" -> RevealUnavailableReason.QuotaReached
-      "not-available" -> RevealUnavailableReason.NotAvailable
-      "user-limit-reached" -> RevealUnavailableReason.LimitReached(problem.nextRevealAt)
-      else -> if (problem.status == 409) RevealUnavailableReason.Other else null
-    }
+    if (problem.status != 409) null
+    else
+      when (problem.code) {
+        "sold-out" -> RevealUnavailableReason.SoldOut
+        "quota-reached" -> RevealUnavailableReason.QuotaReached
+        "not-available" -> RevealUnavailableReason.NotAvailable
+        else -> RevealUnavailableReason.Other
+      }
+
+  fun revealCoupon(couponId: String, feedId: String?): String = buildJsonObject {
+    put("couponId", couponId)
+    if (feedId != null) put("feedId", feedId)
+  }
+    .toString()
 
   fun consent(analytics: Boolean, personalisation: Boolean): String = buildJsonObject {
     put("analytics", analytics)

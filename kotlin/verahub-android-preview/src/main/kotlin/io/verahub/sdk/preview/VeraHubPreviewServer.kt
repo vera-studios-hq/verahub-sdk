@@ -1,5 +1,6 @@
 package io.verahub.sdk.preview
 
+import io.verahub.sdk.BenefitKind
 import io.verahub.sdk.Consent
 import io.verahub.sdk.InternalVeraHubApi
 import io.verahub.sdk.RevealUnavailableReason
@@ -11,8 +12,9 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 
 /**
- * A [VeraHubClient] that answers from sample data, with no network and no backend: to build and
- * preview screens before your backend issues tokens.
+ * A stand-in for VeraHub whose [client] answers from sample data, with no network and no backend:
+ * to build and preview screens before your backend issues tokens. It records what the client sends
+ * it ([sentViews]).
  *
  * The sample data are the publisher spec's examples, the fixtures every VeraHub SDK is tested
  * against. Codes start with `PREVIEW-` and work in no shop. Use it in debug builds, Compose
@@ -22,14 +24,15 @@ import kotlinx.coroutines.CoroutineDispatcher
  * @Preview
  * @Composable
  * fun OfferListPreview() {
- *   val preview = remember { VeraHubPreview() }
+ *   val preview = remember { VeraHubPreviewServer(setOf(BenefitKind.COUPON)) }
  *   OfferList(client = preview.client)
  * }
  * ```
  */
-public class VeraHubPreview
+public class VeraHubPreviewServer
 @InternalVeraHubApi
 public constructor(
+  benefitKinds: Set<BenefitKind>,
   userId: String,
   consent: Consent,
   reveal: RevealBehaviour,
@@ -40,14 +43,18 @@ public constructor(
   /** What a reveal answers in the preview. */
   public sealed class RevealBehaviour {
     /**
-     * A benefit the user does not hold gives them a new code. One they hold answers as a deployment
-     * does: [io.verahub.sdk.RevealResult.Cooldown] with the held code while a new one is still to
-     * come, as for the sample's held benefit, and [io.verahub.sdk.RevealResult.AlreadyHeld]
-     * otherwise.
+     * A coupon the user holds no code of gives them a new one:
+     * [io.verahub.sdk.RevealResult.Revealed] with `created` true. One they hold a code of answers
+     * as a deployment does: that code, with `created` false, as for the sample's coupon whose
+     * waiting period runs.
      */
     public object Succeed : RevealBehaviour()
 
-    /** Every reveal answers as if the benefit were unavailable for this [reason]. */
+    /**
+     * Every reveal of a coupon the user holds no code of answers as if the coupon were unavailable
+     * for this [reason]; one they hold a code of answers that code, as on a deployment.
+     * [RevealUnavailableReason.Other] answers a refusal this SDK version does not know.
+     */
     public class Unavailable(public val reason: RevealUnavailableReason) : RevealBehaviour()
 
     /**
@@ -71,15 +78,16 @@ public constructor(
     public val occurredAt: Instant,
   )
 
-  private val server = PreviewServer(reveal, latency, clock?.now() ?: Instant.now())
+  private val transport = PreviewTransport(reveal, latency, clock?.now() ?: Instant.now())
 
   /** The client to pass to your screens. */
   public val client: VeraHubClient =
     VeraHubClient(
       userId = userId,
+      benefitKinds = benefitKinds,
       consent = consent,
       token = { "preview-token" },
-      transport = server,
+      transport = transport,
       clock = clock,
       dispatcher = dispatcher,
     )
@@ -87,6 +95,7 @@ public constructor(
   /**
    * Creates a preview client.
    *
+   * @param benefitKinds The benefit kinds your screens show, as for [VeraHubClient].
    * @param userId The end user the client acts for.
    * @param consent The consent the user has given.
    * @param reveal What a reveal answers.
@@ -94,11 +103,12 @@ public constructor(
    */
   @OptIn(InternalVeraHubApi::class)
   public constructor(
+    benefitKinds: Set<BenefitKind>,
     userId: String = "preview-user",
     consent: Consent = Consent(analytics = true, personalisation = true),
     reveal: RevealBehaviour = RevealBehaviour.Succeed,
     latency: Duration = 300.milliseconds,
-  ) : this(userId, consent, reveal, latency, null, null)
+  ) : this(benefitKinds, userId, consent, reveal, latency, null, null)
 
   /**
    * The offer views the client has sent so far: offers your app reported visible for a second.
@@ -107,5 +117,5 @@ public constructor(
    * seconds after the offer became visible.
    */
   public val sentViews: List<SentView>
-    get() = server.sentViews
+    get() = transport.sentViews
 }

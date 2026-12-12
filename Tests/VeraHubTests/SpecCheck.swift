@@ -2,11 +2,12 @@ import Foundation
 
 /// The publisher spec in `spec/publisher.json`, to check the requests the SDK sends: the API
 /// refuses a query parameter or body field its operation does not define, a missing required
-/// one, and a value outside the schema.
+/// one or required header, and a value outside the schema.
 ///
-/// It checks the schema keywords the spec's requests use. Not checked: `oneOf`, `const`, type
-/// arrays, and headers (no request schema has them), and an integer sent for a boolean (the SDK's
-/// encoder writes only `Bool` there; telling them apart differs between Linux and Darwin).
+/// It checks the schema keywords the spec's requests use, and the headers the operation names as
+/// parameters. Not checked: `oneOf`, `const`, and type arrays (no request schema has them), and an
+/// integer sent for a boolean (the SDK's encoder writes only `Bool` there; telling them apart
+/// differs between Linux and Darwin).
 struct Spec: @unchecked Sendable {
   static let publisher: Spec = {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -19,7 +20,8 @@ struct Spec: @unchecked Sendable {
 
   /// What the API would refuse in the request, one line each; empty when it conforms.
   func violations(
-    method: String, rawPath: String, query: [String: [String]], body: Data?
+    method: String, rawPath: String, query: [String: [String]], headers: [String: String] = [:],
+    body: Data?
   ) -> [String] {
     guard let (template, operation, pathValues) = self.operation(method, rawPath) else {
       return ["\(method) \(rawPath) is not in the spec"]
@@ -47,6 +49,18 @@ struct Spec: @unchecked Sendable {
     for parameter in parameters where parameter["required"] as? Bool == true {
       let key = parameter["name"] as! String
       if query[key] == nil { found.append("\(name): required query parameter \(key) is missing") }
+    }
+    let sentHeaders = Dictionary(headers.map { ($0.key.lowercased(), $0.value) }) { $1 }
+    for parameter in allParameters where parameter["in"] as? String == "header" {
+      let key = parameter["name"] as! String
+      guard let value = sentHeaders[key.lowercased()] else {
+        if parameter["required"] as? Bool == true {
+          found.append("\(name): required header \(key) is missing")
+        }
+        continue
+      }
+      found += check(value, resolved(parameter["schema"] ?? [:]), at: "header.\(key)")
+        .map { "\(name): \($0)" }
     }
     let content =
       (operation["requestBody"] as? [String: Any])?["content"] as? [String: Any]

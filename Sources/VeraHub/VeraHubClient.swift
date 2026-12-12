@@ -7,7 +7,9 @@ import Foundation
 /// disk: its token, offer views, and timers live in memory and end with it.
 ///
 /// ```swift
-/// let client = VeraHubClient(environment: .sandbox, userId: user.id, consent: consent) { userId in
+/// let client = VeraHubClient(
+///   environment: .sandbox, userId: user.id, benefitKinds: [.coupon], consent: consent
+/// ) { userId in
 ///   try await myBackend.verahubToken(for: userId)
 /// }
 /// let offers = client.offers()
@@ -15,7 +17,7 @@ import Foundation
 /// ```
 public final class VeraHubClient: Sendable {
   /// This SDK's version, as it names itself to VeraHub.
-  public static let sdkVersion = "0.1.0"
+  public static let sdkVersion = "0.2.0"
 
   /// The end user this client acts for.
   public let userId: String
@@ -32,46 +34,59 @@ public final class VeraHubClient: Sendable {
   ///   - environment: The deployment your backend's user tokens come from.
   ///   - userId: Your id of the user, as your backend names them when it asks VeraHub for a token:
   ///     1 to 128 letters, digits, `.`, `_`, `~`, or `-`, starting with a letter or digit.
+  ///   - benefitKinds: The benefit kinds your screens show, such as `[.coupon]`. Offers, their
+  ///     counts, and their details are computed from these kinds only, so a kind a later SDK
+  ///     version adds reaches your app only once you state it. With none, every call fails as
+  ///     ``VeraHubError/Kind/misconfigured``.
   ///   - consent: The consent the user has given. Pass changes to ``updateConsent(_:)``.
   ///   - logLevel: How much the SDK writes to the system log; off by default.
   ///   - token: Returns a user token for `userId` from your backend. The client calls it when it
   ///     starts, because it then sends the consent; when VeraHub says the token expired; and
   ///     again, after growing pauses for its own background sends, after VeraHub refused a token
-  ///     or the callback threw. An error it throws is rethrown by the call that needed the token.
+  ///     or the callback failed. An error it throws is rethrown by the call that needed the
+  ///     token; a `CancellationError` it throws itself, such as on its own timeout, fails the
+  ///     call as ``VeraHubError/Kind/unexpected`` instead, so the call does not end as cancelled.
+  ///     A value that cannot be a token (empty, or with a character a header cannot carry, such
+  ///     as a trailing newline) is never sent: the call fails as
+  ///     ``VeraHubError/Kind/misconfigured``, without the value in the error or the log, and the
+  ///     next call asks the callback again.
   public convenience init(
-    environment: VeraHubEnvironment, userId: String, consent: Consent,
-    logLevel: VeraHubLogLevel = .off,
+    environment: VeraHubEnvironment, userId: String, benefitKinds: Set<BenefitKind>,
+    consent: Consent, logLevel: VeraHubLogLevel = .off,
     token: @escaping @Sendable (_ userId: String) async throws -> String
   ) {
     self.init(
-      environment: environment, userId: userId, consent: consent, logLevel: logLevel,
-      token: token, transport: URLSessionTransport(), clock: SystemClock(),
+      environment: environment, userId: userId, benefitKinds: benefitKinds, consent: consent,
+      logLevel: logLevel, token: token, transport: URLSessionTransport(), clock: SystemClock(),
       context: .current(), backgroundTime: Self.systemBackgroundTime)
   }
 
   /// A client on another transport and clock, for the preview module and tests.
   package convenience init(
-    userId: String, consent: Consent, logLevel: VeraHubLogLevel = .off,
+    userId: String, benefitKinds: Set<BenefitKind>, consent: Consent,
+    logLevel: VeraHubLogLevel = .off,
     token: @escaping @Sendable (_ userId: String) async throws -> String,
     transport: any Transport, clock: (any SDKClock)? = nil,
     backgroundTime: (any BackgroundTime)? = nil
   ) {
     self.init(
       environment: .custom(URL(string: "https://publisher-api.invalid")!), userId: userId,
-      consent: consent, logLevel: logLevel, token: token, transport: transport,
-      clock: clock ?? SystemClock(), context: .current(), backgroundTime: backgroundTime)
+      benefitKinds: benefitKinds, consent: consent, logLevel: logLevel, token: token,
+      transport: transport, clock: clock ?? SystemClock(), context: .current(),
+      backgroundTime: backgroundTime)
   }
 
   init(
-    environment: VeraHubEnvironment, userId: String, consent: Consent, logLevel: VeraHubLogLevel,
+    environment: VeraHubEnvironment, userId: String, benefitKinds: Set<BenefitKind>,
+    consent: Consent, logLevel: VeraHubLogLevel,
     token: @escaping @Sendable (String) async throws -> String, transport: any Transport,
     clock: any SDKClock, context: ClientContext, backgroundTime: (any BackgroundTime)?
   ) {
     let log = Log(level: logLevel)
     self.userId = userId
     session = Session(
-      environment: environment, userId: userId, token: token, transport: transport, clock: clock,
-      context: context, log: log)
+      environment: environment, userId: userId, benefitKinds: benefitKinds, token: token,
+      transport: transport, clock: clock, context: context, log: log)
     let pipeline = EventPipeline(session: session, consent: consent)
     self.pipeline = pipeline
     self.backgroundTime = backgroundTime
@@ -102,7 +117,7 @@ public final class VeraHubClient: Sendable {
   public func offers(category: String? = nil, pageSize: Int? = nil) -> PagedList<Offer> {
     let feed = Locked<FeedLoad?>(nil)
     return PagedList { [self] cursor in
-      var query = Endpoint.benefitKinds + Endpoint.limit(pageSize)
+      var query = Endpoint.limit(pageSize)
       if let category { query.append(URLQueryItem(name: "category", value: category)) }
       if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
       let page = try await session.decode(WireOfferList.self, .get("offers", query: query))
@@ -112,7 +127,9 @@ public final class VeraHubClient: Sendable {
         return feed
       }
       return (
-        page.items.readable("the offers", log: session.log).map { $0.model(feed: load) },
+        page.items.readable("the offers", log: session.log).map {
+          $0.model(feed: load, log: session.log)
+        },
         page.nextCursor
       )
     }
@@ -121,17 +138,17 @@ public final class VeraHubClient: Sendable {
   /// Every category, in VeraHub's order, each with the number of offers listed in it.
   public func categories() async throws -> [CategorySummary] {
     try await session.decode(
-      WireCategoryList.self, .get("categories", query: Endpoint.benefitKinds)
+      WireCategoryList.self, .get("categories")
     ).items.readable("the categories", log: session.log).map(\.model)
   }
 
-  /// The detail of an offer from a list, with what belongs to the user.
+  /// The detail of an offer from a list, with the user's coupon codes from it.
   public func offerDetail(for offer: Offer) async throws -> OfferDetail {
     try await loadOfferDetail(offerId: offer.id, feed: offer.feed)
   }
 
   /// The detail of an offer by its id, for an offer opened from elsewhere, such as a deep link
-  /// or a holding.
+  /// or a coupon code.
   public func offerDetail(offerId: String) async throws -> OfferDetail {
     try await loadOfferDetail(offerId: offerId, feed: nil)
   }
@@ -149,30 +166,45 @@ public final class VeraHubClient: Sendable {
   }
 
   private func loadOfferDetail(offerId: String, feed: FeedLoad?) async throws -> OfferDetail {
-    var query = Endpoint.benefitKinds
+    var query: [URLQueryItem] = []
     // The feed load it was opened from, so the open traces back to its list; VeraHub ignores
     // one that is too old.
     if let feed { query.append(URLQueryItem(name: "feedId", value: feed.id)) }
     return try await session.decode(
-      WireOfferDetail.self, .get("offers", try Session.pathId(offerId), query: query)
-    ).model(feed: feed)
+      WireOfferDetail.self,
+      .get("offers", try Session.checkedId(offerId, .offerNotFound), query: query)
+    ).model(feed: feed, log: session.log)
   }
 
   // MARK: Coupons
 
   /// Reveals a coupon to the user: gives them a code, or tells why they cannot get one now.
-  public func reveal(_ benefit: Benefit) async throws -> RevealResult {
-    try await reveal(benefitId: benefit.id)
+  ///
+  /// Reveal only when the user asks for a code. To show a code the user holds, read it from
+  /// ``OfferDetail/couponCodes``, ``couponCodes(pageSize:)``, or
+  /// ``couponCode(couponCodeId:)``: a reveal after the waiting period (``Coupon/nextRevealAt``)
+  /// gives the user a new code. A reveal of a
+  /// coupon the user holds a code of returns that code, so a repeated or retried reveal never
+  /// gives a second one.
+  public func reveal(_ coupon: Coupon) async throws -> RevealResult {
+    try await reveal(couponId: coupon.id, feed: coupon.feed)
   }
 
-  /// Reveals a coupon by its benefit's id, such as a holding's ``Holding/benefitId`` after a
-  /// cooldown.
-  public func reveal(benefitId: String) async throws -> RevealResult {
+  /// Reveals a coupon by its id, such as a coupon code's ``CouponCode/coupon`` once its
+  /// ``CouponCodeCoupon/nextRevealAt`` has passed. See ``reveal(_:)``.
+  public func reveal(couponId: String) async throws -> RevealResult {
+    try await reveal(couponId: couponId, feed: nil)
+  }
+
+  private func reveal(couponId: String, feed: FeedLoad?) async throws -> RevealResult {
+    let body = WireRevealCoupon(
+      couponId: try Session.checkedId(couponId, .couponNotFound, inPath: false),
+      feedId: feed?.id)
     switch try await session.decodeOrProblem(
-      WireRevealResult.self, .post("benefits", try Session.pathId(benefitId), "reveal"))
+      WireCouponCode.self, .send("POST", "coupon-codes") { body })
     {
-    case .success(let answer):
-      return try answer.model()
+    case .success(let (couponCode, status)):
+      return .revealed(couponCode.model, created: status == 201)
     case .failure(let problem):
       guard let reason = RevealUnavailableReason(problem) else {
         throw session.error(for: problem)
@@ -181,19 +213,28 @@ public final class VeraHubClient: Sendable {
     }
   }
 
-  /// What the user holds, newest first.
+  /// The user's coupon codes, newest first, expired ones included.
   ///
-  /// - Parameter pageSize: Up to this many entries per page, 1 to 100: a smaller size counts as
-  ///   1, a larger one as 100. `nil` for VeraHub's default of 50.
-  public func holdings(pageSize: Int? = nil) -> PagedList<HoldingEntry> {
+  /// - Parameter pageSize: Up to this many codes per page, 1 to 100: a smaller size counts as 1,
+  ///   a larger one as 100. `nil` for VeraHub's default of 50.
+  public func couponCodes(pageSize: Int? = nil) -> PagedList<CouponCode> {
     PagedList { [self] cursor in
-      var query = Endpoint.benefitKinds + Endpoint.limit(pageSize)
+      var query = Endpoint.limit(pageSize)
       if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
-      let page = try await session.decode(WireHoldingList.self, .get("holdings", query: query))
+      let page = try await session.decode(
+        WireCouponCodeList.self, .get("coupon-codes", query: query))
       return (
-        page.items.readable("the holdings", log: session.log).compactMap(\.model), page.nextCursor
+        page.items.readable("the coupon codes", log: session.log).map(\.model), page.nextCursor
       )
     }
+  }
+
+  /// One of the user's coupon codes by its id, such as one your app stored.
+  public func couponCode(couponCodeId: String) async throws -> CouponCode {
+    try await session.decode(
+      WireCouponCode.self,
+      .get("coupon-codes", try Session.checkedId(couponCodeId, .couponCodeNotFound))
+    ).model
   }
 
   // MARK: Consent and offer views

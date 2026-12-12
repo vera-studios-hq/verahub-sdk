@@ -163,7 +163,7 @@ class OfferViewTest : ApiTest() {
     val api = FakeApi()
     var consentFails = true
     api.on("PUT", "/v1/me/consent") {
-      if (consentFails) Answer.problem("temporarily-unavailable")
+      if (consentFails) Answer.problem("internal-server-error")
       else Answer.ok("responses/replaceConsent.200")
     }
     val harness = ViewHarness(this, api = api)
@@ -276,6 +276,7 @@ class OfferViewTest : ApiTest() {
       io.verahub.sdk.internal.Session(
         VeraHubEnvironment.custom("https://publisher-api.invalid"),
         "u-1",
+        setOf(BenefitKind.COUPON),
         { "t-1" },
         api,
         TestClock(this),
@@ -338,7 +339,7 @@ class ConsentWithdrawalTest : ApiTest() {
       calls += 1
       if (calls == 1) {
         gate.await()
-        Answer.problem("temporarily-unavailable")
+        Answer.problem("internal-server-error")
       } else {
         Answer.noContent
       }
@@ -377,7 +378,7 @@ class FeedAgeTest : ApiTest() {
     val api = FakeApi()
     var failing = true
     api.on("POST", "/v1/me/events") {
-      if (failing) Answer.problem("temporarily-unavailable") else Answer.noContent
+      if (failing) Answer.problem("internal-server-error") else Answer.noContent
     }
     val harness = ViewHarness(this, api = api)
     val offer = harness.feed()[0]

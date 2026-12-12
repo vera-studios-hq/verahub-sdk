@@ -28,28 +28,42 @@ import kotlinx.serialization.json.jsonPrimitive
  * Answers the client's requests as the publisher API would, from the fixtures, and keeps what the
  * user reveals in memory.
  */
-internal class PreviewServer(
-  private val reveal: VeraHubPreview.RevealBehaviour,
+internal class PreviewTransport(
+  private val reveal: VeraHubPreviewServer.RevealBehaviour,
   private val latency: Duration,
   now: Instant,
 ) : Transport {
   private val lock = Any()
 
-  /** The user's holding entries, newest first, as the holdings list carries them. */
-  private val holdings: MutableList<JsonObject> =
-    fixture("responses/listHoldings.200")["items"]!!
-      .jsonArray
-      .map { withPreviewCode(it.jsonObject) }
-      .toMutableList()
-  private val views = mutableListOf<VeraHubPreview.SentView>()
-
   /**
-   * When a held benefit with a cooldown gives a new code: a month after the preview started, so it
-   * is always ahead, as a deployment shows it only while the cooldown runs.
+   * When a coupon with a waiting period gives a new code: a month after the preview started, so it
+   * is always ahead, as a deployment shows it only while the user waits.
    */
   private val nextRevealAt = format.format(now.plusSeconds(30L * 24 * 3600))
 
-  val sentViews: List<VeraHubPreview.SentView>
+  /**
+   * When a sample coupon ends and a sample code expires: a year after the preview started, so the
+   * sample never shows an ended coupon or an expired code that says it is not expired.
+   */
+  private val later = format.format(now.plusSeconds(365L * 24 * 3600))
+
+  /** The user's coupon codes, newest first, as the coupon-code list carries them. */
+  private val couponCodes: MutableList<JsonObject> =
+    fixture("responses/getOffer.200")["couponCodes"]!!
+      .jsonArray
+      .map { code ->
+        val held = code.jsonObject
+        withPreviewCode(
+          held.with(
+            "coupon" to shifted(held["coupon"]!!.jsonObject),
+            "expiresAt" to held["expiresAt"]?.let { JsonPrimitive(later) },
+          ),
+        )
+      }
+      .toMutableList()
+  private val views = mutableListOf<VeraHubPreviewServer.SentView>()
+
+  val sentViews: List<VeraHubPreviewServer.SentView>
     get() = synchronized(lock) { views.toList() }
 
   override suspend fun send(request: HttpRequest): HttpResponse {
@@ -66,13 +80,17 @@ internal class PreviewServer(
         runCatching { Json.parseToJsonElement(it.toString(Charsets.UTF_8)) as? JsonObject }
           .getOrNull()
       }
-    val (status, answer) = synchronized(lock) { route(request.method, path, query, body) }
+    val (status, answer) =
+    // Every request with a user token states the kinds the app shows; the API refuses one that
+    // does not.
+    if (request.headers["VeraHub-Benefit-Kinds"].isNullOrBlank()) problem("request-invalid")
+      else synchronized(lock) { route(request.method, path, query, body) }
     val headers =
       mutableMapOf(
         "Content-Type" to if (status < 400) "application/json" else "application/problem+json",
         "X-Request-Id" to "preview-${UUID.randomUUID().toString().take(8)}",
       )
-    if (status == 429 && reveal is VeraHubPreview.RevealBehaviour.RateLimited) {
+    if (status == 429 && reveal is VeraHubPreviewServer.RevealBehaviour.RateLimited) {
       // As a deployment sends it: whole seconds, at least 1; at most the day the client takes.
       val seconds = reveal.retryAfter.inWholeMilliseconds / 1000.0
       headers["Retry-After"] = ceil(seconds.coerceIn(1.0, 86_400.0)).toLong().toString()
@@ -87,7 +105,7 @@ internal class PreviewServer(
     query: List<Pair<String, String>>,
     body: JsonObject?,
   ): Pair<Int, JsonObject?> {
-    // `offers/<offerId>` and `benefits/<benefitId>/reveal` match as `offers/*` and so on.
+    // `offers/<offerId>` and `coupon-codes/<couponCodeId>` match as `offers/*` and so on.
     val id = path.getOrElse(1) { "" }
     val route =
       "$method " +
@@ -95,7 +113,7 @@ internal class PreviewServer(
     return when (route) {
       "GET offers" -> {
         val list = fixture("responses/listOffers.200")
-        var items = list["items"]!!.jsonArray.map { it.jsonObject }
+        var items = list["items"]!!.jsonArray.map { withShiftedCoupons(it.jsonObject) }
         val category = query.firstOrNull { it.first == "category" }?.second
         if (category != null) {
           items = items.filter { offer ->
@@ -117,26 +135,17 @@ internal class PreviewServer(
           )
       }
       "GET offers/*" -> {
-        val detail = fixture("responses/getOffer.200")
-        if (detail["offer"]!!.jsonObject["id"]?.jsonPrimitive?.content != id)
-          return problem("offer-not-found")
-        val user =
-          detail["user"]!!
-            .jsonObject
-            .with(
-              "benefits" to JsonArray(benefitStates()),
-              "holdings" to
-                JsonArray(holdings.filter { it.holding["offerId"]?.jsonPrimitive?.content == id }),
-            )
-        200 to detail.with("user" to user)
+        val detail = withShiftedCoupons(fixture("responses/getOffer.200"))
+        if (detail["id"]?.jsonPrimitive?.content != id) return problem("offer-not-found")
+        200 to detail.with("couponCodes" to JsonArray(couponCodes.filter { it.offerId == id }))
       }
       "GET categories" -> 200 to fixture("responses/listCategories.200")
-      "GET holdings" -> {
+      "GET coupon-codes" -> {
         val page =
           SamplePages.page(
-            holdings.toList(),
-            "holdings",
-            { it.holding["id"]?.jsonPrimitive?.content },
+            couponCodes.toList(),
+            "coupon-codes",
+            { it["id"]?.jsonPrimitive?.content },
             query,
           ) ?: return problem("cursor-invalid")
         200 to
@@ -147,7 +156,15 @@ internal class PreviewServer(
             },
           )
       }
-      "POST benefits/*/reveal" -> revealBenefit(id)
+      "GET coupon-codes/*" ->
+        couponCodes.firstOrNull { it["id"]?.jsonPrimitive?.content == id }?.let { 200 to it }
+          ?: problem("coupon-code-not-found")
+      "POST coupon-codes" -> {
+        val couponId =
+          (body?.get("couponId") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: return problem("request-invalid")
+        revealCoupon(couponId)
+      }
       "PUT consent" -> {
         val analytics = (body?.get("analytics") as? JsonPrimitive)?.booleanOrNull
         val personalisation = (body?.get("personalisation") as? JsonPrimitive)?.booleanOrNull
@@ -174,7 +191,7 @@ internal class PreviewServer(
             event["occurredAt"]?.jsonPrimitive?.content?.let {
               runCatching { Instant.parse(it) }.getOrNull()
             } ?: Instant.now()
-          views += VeraHubPreview.SentView(offerId, feedId, occurredAt)
+          views += VeraHubPreviewServer.SentView(offerId, feedId, occurredAt)
         }
         204 to null
       }
@@ -190,113 +207,99 @@ internal class PreviewServer(
     }
   }
 
-  private fun revealBenefit(benefitId: String): Pair<Int, JsonObject?> {
-    val offer = fixture("responses/getOffer.200")["offer"]!!.jsonObject
-    val state = benefitStates().firstOrNull { it["benefitId"]?.jsonPrimitive?.content == benefitId }
-    if (state == null) return problem("benefit-not-found")
-    when (reveal) {
-      is VeraHubPreview.RevealBehaviour.Unavailable ->
-        return problem(
-          when (reveal.reason) {
-            RevealUnavailableReason.SoldOut -> "sold-out"
-            RevealUnavailableReason.QuotaReached -> "quota-reached"
-            is RevealUnavailableReason.LimitReached -> "user-limit-reached"
-            else -> "not-available"
-          },
-        )
-      is VeraHubPreview.RevealBehaviour.RateLimited -> return problem("rate-limited")
-      VeraHubPreview.RevealBehaviour.Succeed -> {}
-    }
-    val held = holdings.firstOrNull { it.holding["benefitId"]?.jsonPrimitive?.content == benefitId }
-    if (held != null) {
-      // As the API answers: a held code with a new one still to come is a cooldown; one without
-      // is the user's for good. The sample's `nextRevealAt` is taken as ahead.
-      val next = state["nextRevealAt"]
-      return 200 to
-        if (next != null) {
-          JsonObject(
-            mapOf(
-              "outcome" to JsonPrimitive("cooldown"),
-              "holding" to held.holding,
-              "nextRevealAt" to next,
-            ),
-          )
-        } else {
-          JsonObject(mapOf("outcome" to JsonPrimitive("already-held"), "holding" to held.holding))
-        }
-    }
-    val sample = fixture("responses/revealBenefit.200")
-    val holding =
-      sample["holding"]!!
-        .jsonObject
-        .with(
-          "id" to JsonPrimitive(UUID.randomUUID().toString()),
-          "benefitId" to JsonPrimitive(benefitId),
-          "offerId" to offer["id"],
-          "heldAt" to JsonPrimitive(format.format(Instant.now())),
-          "clickOut" to state["clickOut"],
-        )
-    // The sample's coupon the user does not hold has no cooldown: its new code is theirs for good.
-    val answer =
-      withPreviewCode(
-        sample.with(
-          "holding" to holding,
-          "outcome" to JsonPrimitive("allocated"),
-          "nextRevealAt" to null,
-        ),
-      )
-    val benefit =
-      offer["benefits"]!!
+  private fun revealCoupon(couponId: String): Pair<Int, JsonObject?> {
+    val offer = withShiftedCoupons(fixture("responses/getOffer.200"))
+    val coupon =
+      offer["coupons"]!!
         .jsonArray
         .map { it.jsonObject }
-        .firstOrNull { it["id"]?.jsonPrimitive?.content == benefitId }
-    val heldBenefit =
-      JsonObject(
-        buildMap {
-          put("valueText", benefit?.get("valueText") ?: JsonPrimitive(""))
-          put("title", benefit?.get("title") ?: JsonPrimitive(""))
-          benefit?.get("conditions")?.let { put("conditions", it) }
-        },
-      )
-    val entry =
-      JsonObject(
-        mapOf(
-          "holding" to answer.holding,
-          "benefit" to heldBenefit,
-          "offer" to
-            JsonObject(
-              mapOf(
-                "id" to offer["id"]!!,
-                "listed" to JsonPrimitive(true),
-                "brand" to offer["brand"]!!,
+        .firstOrNull { it["id"]?.jsonPrimitive?.content == couponId }
+        ?: return problem("coupon-not-found")
+    // The reveal limit counts before anything else, as on a deployment.
+    if (reveal is VeraHubPreviewServer.RevealBehaviour.RateLimited) return problem("rate-limited")
+    // As the API answers: a code the user holds blocks a new one, held for good or the latest while
+    // they wait for a new one (the sample's waiting period is taken as running), whatever has
+    // happened to the coupon since.
+    couponCodes
+      .firstOrNull { it["coupon"]!!.jsonObject["id"]?.jsonPrimitive?.content == couponId }
+      ?.let {
+        return 200 to it
+      }
+    when (reveal) {
+      is VeraHubPreviewServer.RevealBehaviour.Unavailable ->
+        return when (reveal.reason) {
+          RevealUnavailableReason.SoldOut -> problem("sold-out")
+          RevealUnavailableReason.QuotaReached -> problem("quota-reached")
+          RevealUnavailableReason.NotAvailable -> problem("not-available")
+          // A conflict this SDK version does not know, as a later API version could answer.
+          else -> 409 to unknownConflict
+        }
+      is VeraHubPreviewServer.RevealBehaviour.RateLimited,
+      VeraHubPreviewServer.RevealBehaviour.Succeed -> {}
+    }
+    // The sample's coupon the user does not hold has no waiting period: its new code is theirs for
+    // good.
+    val code =
+      withPreviewCode(
+        JsonObject(
+          mapOf(
+            "id" to JsonPrimitive(UUID.randomUUID().toString()),
+            "code" to JsonPrimitive(""),
+            "revealedAt" to JsonPrimitive(format.format(Instant.now())),
+            "expiresAt" to JsonPrimitive(later),
+            "expired" to JsonPrimitive(false),
+            "clickOut" to coupon["clickOut"]!!,
+            "coupon" to coupon.with("clickOut" to null, "nextRevealAt" to null),
+            "offer" to
+              JsonObject(
+                mapOf(
+                  "id" to offer["id"]!!,
+                  "listed" to JsonPrimitive(true),
+                  "brand" to offer["brand"]!!,
+                ),
               ),
-            ),
+          ),
         ),
       )
-    holdings.add(0, entry)
-    return 200 to answer
+    couponCodes.add(0, code)
+    return 201 to code
   }
 
-  /**
-   * The user's state of each benefit of the sample offer, its cooldown ending at [nextRevealAt].
-   */
-  private fun benefitStates(): List<JsonObject> =
-    fixture("responses/getOffer.200")["user"]!!.jsonObject["benefits"]!!.jsonArray.map { element ->
-      val state = element.jsonObject
-      if (state["nextRevealAt"] != null) state.with("nextRevealAt" to JsonPrimitive(nextRevealAt))
-      else state
-    }
+  /** [offer] with each coupon's waiting period ending at [nextRevealAt]. */
+  private fun withShiftedCoupons(offer: JsonObject): JsonObject =
+    offer.with("coupons" to JsonArray(offer["coupons"]!!.jsonArray.map { shifted(it.jsonObject) }))
+
+  /** [coupon] with its waiting period, if it has one, ending at [nextRevealAt]. */
+  private fun shifted(coupon: JsonObject): JsonObject =
+    coupon.with(
+      "nextRevealAt" to coupon["nextRevealAt"]?.let { JsonPrimitive(nextRevealAt) },
+      "endsAt" to coupon["endsAt"]?.let { JsonPrimitive(later) },
+    )
 
   private companion object {
     val format: DateTimeFormatter =
       DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT)
         .withZone(ZoneOffset.UTC)
 
-    val JsonObject.holding: JsonObject
-      get() = this["holding"]!!.jsonObject
+    /** A coupon code's offer id. */
+    val JsonObject.offerId: String?
+      get() = this["offer"]!!.jsonObject["id"]?.jsonPrimitive?.content
 
     fun fixture(name: String): JsonObject =
       Json.parseToJsonElement(fixtures.getValue(name)).jsonObject
+
+    /** A refusal of a reveal with a code no SDK version knows yet. */
+    val unknownConflict =
+      JsonObject(
+        mapOf(
+          "type" to JsonPrimitive("/problems/preview-conflict"),
+          "code" to JsonPrimitive("preview-conflict"),
+          "title" to JsonPrimitive("Conflict"),
+          "status" to JsonPrimitive(409),
+          "detail" to
+            JsonPrimitive("The preview answers a refusal this SDK version does not know."),
+        ),
+      )
 
     fun problem(code: String): Pair<Int, JsonObject> {
       val problem = fixture("problems/$code")
@@ -310,15 +313,11 @@ internal class PreviewServer(
         },
       )
 
-    /** [entry] with the coupon code of its `holding` replaced by a visibly fake one. */
-    fun withPreviewCode(entry: JsonObject): JsonObject {
-      val holding = entry.holding
-      val coupon = holding["coupon"] as? JsonObject ?: return entry
+    /** [couponCode] with its code replaced by a visibly fake one. */
+    fun withPreviewCode(couponCode: JsonObject): JsonObject {
       val letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
       val code = "PREVIEW-" + (1..4).map { letters.random() }.joinToString("")
-      return entry.with(
-        "holding" to holding.with("coupon" to coupon.with("code" to JsonPrimitive(code))),
-      )
+      return couponCode.with("code" to JsonPrimitive(code))
     }
 
     fun decode(text: String): String = java.net.URLDecoder.decode(text.replace("+", "%2B"), "UTF-8")

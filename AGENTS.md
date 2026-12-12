@@ -44,8 +44,10 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 - The `VeraHub-Client` header carries exactly `sdk`, `os`, `app`, `build`, `device`, `locale`, and
   `tz`, as ASCII strings of at most 128 characters. A new value is announced to publishers before
   an SDK sends it.
-- Every `/v1/me` request sends `VeraHub-Expected-User` with the client's `userId`, and every
-  request that returns benefits names the benefit kinds the SDK can show (`benefitKinds`).
+- Every `/v1/me` request sends `VeraHub-Expected-User` with the client's `userId`. Every request
+  carries `VeraHub-Benefit-Kinds` with the kinds the app stated when it created the client: there
+  is no default, and none stated fails every call as misconfigured without a request. The SDK
+  never states a kind for the app.
 - Requests carry only the query parameters and fields the spec names, and leave an optional field
   out instead of sending `null`; the API refuses unknown ones with `400`. The tests' fake API
   checks every request against `spec/publisher.json`.
@@ -69,8 +71,9 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   Views queued before analytics consent
   was withdrawn never leave, also when it is given again, and views of a feed load more than 23
   hours old are not counted or sent (the API takes them for 24 hours).
-- Ids from outside (an offer id from a deep link) are one encoded path segment; an id no offer can
-  have is `offerNotFound` without a request. A `feedId` the app passes with an offer id is left
+- Ids from outside (an offer id from a deep link) are one encoded path segment; an id no offer,
+  coupon, or coupon code can have is `offerNotFound`, `couponNotFound`, or `couponCodeNotFound`
+  without a request. A `feedId` the app passes with an offer id is left
   out when it is empty or longer than 64 code points, as VeraHub counts them, instead of failing
   the call. One list item the SDK cannot read is skipped and logged, not a failed page.
 - Background sends (consent, events) recheck before every attempt, and abandon it when the client
@@ -79,7 +82,7 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
   (at least the `Retry-After`) until a send succeeds or the consent changes; after a permanent
   refusal (other 4xx) they stop, and drop the queue, until the consent changes.
 - Logs are off by default and never contain a token, a code, or the `userId`. A request is named
-  by its method and its API path, offer and benefit ids included, never by its query.
+  by its method and its API path, offer and coupon code ids included, never by its query.
 
 ## Commands
 
@@ -118,6 +121,8 @@ What the SDKs are: [README.md](README.md). This file covers how they are built.
 
 - Semantic versioning, `0.x` while the API is in preview. The SDKs share major and minor versions,
   so a version means the same features on every platform; patch versions run per platform.
+- A new benefit kind lands in a minor version: it reaches only apps that state it, so apps
+  compile and behave unchanged.
 - Swift tags are bare (`0.1.0`); the other SDKs' tags carry a prefix (`android-1.4.2`,
   `js-1.4.2`). Swift Package Manager ignores tags that are not semantic versions: checked with
   Swift 6.4.2 on Linux, and by CI with Xcode on every run.

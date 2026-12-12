@@ -35,6 +35,7 @@ class FailureTest : ApiTest() {
         VeraHubClient(
           VeraHubEnvironment.custom("https://publisher-api.invalid"),
           "user-a",
+          setOf(BenefitKind.COUPON),
           Consent(analytics = false, personalisation = false),
           token.callback,
           api,
@@ -45,7 +46,7 @@ class FailureTest : ApiTest() {
         )
       try {
         withContext(Dispatchers.Default) {
-          (1..16).map { async { client.holdings().loadNext() } }.awaitAll()
+          (1..16).map { async { client.couponCodes().loadNext() } }.awaitAll()
         }
         assertEquals(2, token.calls, "round $round")
       } finally {

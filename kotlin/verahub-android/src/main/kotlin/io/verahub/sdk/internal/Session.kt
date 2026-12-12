@@ -12,7 +12,6 @@ import java.net.NoRouteToHostException
 import java.net.ProtocolException
 import java.net.UnknownHostException
 import java.net.UnknownServiceException
-import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -43,14 +42,6 @@ internal class Endpoint(
     fun send(method: String, vararg path: String, body: () -> String): Endpoint =
       Endpoint(method, path.toList(), body = body)
 
-    fun post(vararg path: String): Endpoint = Endpoint("POST", path.toList())
-
-    /**
-     * The benefit kinds this SDK version can show; every request that returns benefits names them.
-     */
-    val benefitKinds: List<Pair<String, String>>
-      get() = BenefitKind.supported.map { "benefitKinds" to it.rawValue }
-
     /** The page sizes the API's lists take. */
     val pageSizes: IntRange = 1..100
 
@@ -73,25 +64,28 @@ internal class Problem(
   val code: String?,
   val detail: String?,
   val requestId: String?,
-  val nextRevealAt: Instant?,
   /** Whole seconds. */
   val retryAfter: Long?,
 ) : Exception("HTTP $status ${code ?: ""}")
 
+/** A successful answer's status and JSON object. */
+internal class Answer(val status: Int, val body: JsonObject)
+
 /** A request's outcome: its body, or why there is none. */
 private sealed class Sent {
-  class Success(val body: String) : Sent()
+  class Success(val status: Int, val body: String) : Sent()
 
   class Failure(val error: Throwable) : Sent()
 }
 
 /**
- * Sends requests for one end user: the token, the two VeraHub headers, retries of transient
+ * Sends requests for one end user: the token, the three VeraHub headers, retries of transient
  * failures, one refresh after `user-token-expired`, and the problems the API answers with.
  */
 internal class Session(
   environment: VeraHubEnvironment,
   val userId: String,
+  benefitKinds: Set<BenefitKind>,
   token: suspend (userId: String) -> String,
   private val transport: Transport,
   val clock: SdkClock,
@@ -102,6 +96,9 @@ internal class Session(
   private val baseUrl = environment.baseUrl
   private val tokens = TokenProvider(userId, token, scope)
   private val ended = AtomicBoolean(false)
+
+  /** `VeraHub-Benefit-Kinds`: the kinds the app stated, sorted; empty when it stated none. */
+  private val benefitKinds = benefitKinds.map { it.rawValue }.sorted().joinToString(",")
 
   val isEnded: Boolean
     get() = ended.get()
@@ -119,9 +116,10 @@ internal class Session(
    * The answer's JSON object, or the problem the API answered with, for a call that handles some
    * problems itself; other failures throw a [VeraHubException].
    */
-  suspend fun jsonOrProblem(endpoint: Endpoint): Result<JsonObject> =
+  suspend fun jsonOrProblem(endpoint: Endpoint): Result<Answer> =
     try {
-      Result.success(decoded(dataOrProblem(endpoint), endpoint))
+      val answer = answer(endpoint)
+      Result.success(Answer(answer.status, decoded(answer.body, endpoint)))
     } catch (problem: Problem) {
       Result.failure(problem)
     }
@@ -161,11 +159,20 @@ internal class Session(
    * The answer's body; throws a [Problem] the API answered with, a [VeraHubException], or
    * [Abandoned].
    */
-  suspend fun dataOrProblem(endpoint: Endpoint): String {
+  suspend fun dataOrProblem(endpoint: Endpoint): String = answer(endpoint).body
+
+  /** The successful answer; throws as [dataOrProblem] does. */
+  private suspend fun answer(endpoint: Endpoint): Sent.Success {
     if (!isValidUserId(userId)) {
       throw VeraHubException(
         Kind.MISCONFIGURED,
         "The userId must be 1 to 128 letters, digits, '.', '_', '~', or '-', starting with a letter or digit.",
+      )
+    }
+    if (benefitKinds.isEmpty()) {
+      throw VeraHubException(
+        Kind.MISCONFIGURED,
+        "State at least one benefit kind your app shows, such as BenefitKind.COUPON, when creating the client.",
       )
     }
     checkNotEnded()
@@ -181,7 +188,7 @@ internal class Session(
     // A signed-out client shows nothing, also when its answer arrives later.
     checkNotEnded()
     when (result) {
-      is Sent.Success -> return result.body
+      is Sent.Success -> return result
       is Sent.Failure -> {
         val error = result.error
         if (error is Problem && error.code in refusedTokenCodes) tokens.drop(token)
@@ -230,6 +237,7 @@ internal class Session(
       put("Authorization", "Bearer $token")
       put("VeraHub-Expected-User", userId)
       put("VeraHub-Client", context.header())
+      put("VeraHub-Benefit-Kinds", benefitKinds)
     }
     val url = url(endpoint)
     val name = logName(endpoint)
@@ -247,7 +255,7 @@ internal class Session(
           val requestId = response.header("X-Request-Id")
           if (response.status in 200..299) {
             log.info { "$name: ${response.status} [request ${requestId ?: "-"}]" }
-            return Sent.Success(response.body.toString(Charsets.UTF_8))
+            return Sent.Success(response.status, response.body.toString(Charsets.UTF_8))
           }
           val problem = problem(response)
           log.info {
@@ -315,8 +323,11 @@ internal class Session(
         )
       problem.code == "sdk-unsupported" ->
         make(Kind.SDK_UNSUPPORTED, "This SDK version is no longer served; update the VeraHub SDK.")
-      problem.code == "offer-not-found" || problem.code == "benefit-not-found" ->
-        make(Kind.OFFER_NOT_FOUND, "The offer or benefit is no longer listed for the user.")
+      problem.code == "offer-not-found" ->
+        make(Kind.OFFER_NOT_FOUND, "The offer is no longer listed for the user.")
+      problem.code == "coupon-not-found" -> make(Kind.COUPON_NOT_FOUND, "No coupon has this id.")
+      problem.code == "coupon-code-not-found" ->
+        make(Kind.COUPON_CODE_NOT_FOUND, "The user holds no coupon code with this id.")
       problem.status == 429 ->
         make(
           Kind.RATE_LIMITED,
@@ -352,16 +363,25 @@ internal class Session(
     fun backoff(attempt: Int): Double = if (attempt == 1) 0.5 else 1.5
 
     /**
-     * An offer or benefit id as a request names it: 1 to 64 characters and not `.` or `..`, so an
-     * id from a deep link reaches no other route. Any other is an offer that is not listed.
+     * An id as a request names it in its path: 1 to 64 characters and not `.` or `..`, so an id
+     * from a deep link reaches no other route. Any other fails with [notFound] without a request;
+     * [what] names the resource in the message, such as "offer".
      */
-    fun pathId(id: String): String {
-      val length = id.codePointCount(0, id.length)
-      if (length !in 1..64 || id == "." || id == "..") {
-        val shown = if (length > 64) id.substring(0, id.offsetByCodePoints(0, 64)) else id
-        throw VeraHubException(Kind.OFFER_NOT_FOUND, "No offer or benefit has the id \"$shown\".")
-      }
+    fun pathId(id: String, notFound: Kind, what: String): String {
+      if (id == "." || id == "..") throw notFound(id, notFound, what)
+      return bodyId(id, notFound, what)
+    }
+
+    /** An id as a request names it in its body: 1 to 64 characters, or [notFound] without one. */
+    fun bodyId(id: String, notFound: Kind, what: String): String {
+      if (id.codePointCount(0, id.length) !in 1..64) throw notFound(id, notFound, what)
       return id
+    }
+
+    private fun notFound(id: String, kind: Kind, what: String): VeraHubException {
+      val length = id.codePointCount(0, id.length)
+      val shown = if (length > 64) id.substring(0, id.offsetByCodePoints(0, 64)) else id
+      return VeraHubException(kind, "No $what has the id \"$shown\".")
     }
 
     fun isValidUserId(userId: String): Boolean {
@@ -377,7 +397,6 @@ internal class Session(
         code = fields?.lenientString("code"),
         detail = fields?.lenientString("detail"),
         requestId = fields?.lenientString("requestId") ?: response.header("X-Request-Id"),
-        nextRevealAt = fields?.lenientString("nextRevealAt")?.let(IsoDate::parse),
         retryAfter = response.header("Retry-After")?.let(::retryAfter),
       )
     }

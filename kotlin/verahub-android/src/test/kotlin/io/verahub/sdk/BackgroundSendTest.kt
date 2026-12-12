@@ -32,7 +32,7 @@ class BackgroundSendTest : ApiTest() {
   @Test
   fun withdrawingConsentStopsTheRetriesOfASendUnderWay() = runClientTest {
     val api = FakeApi()
-    api.on("POST", "/v1/me/events", Answer.problem("temporarily-unavailable"))
+    api.on("POST", "/v1/me/events", Answer.problem("internal-server-error"))
     val harness = ViewHarness(this, api = api)
     viewQueued(harness)
     harness.passUntilReceived(1, "POST", "/v1/me/events")
@@ -48,7 +48,7 @@ class BackgroundSendTest : ApiTest() {
   @Test
   fun signingOutStopsTheRetriesOfASendUnderWay() = runClientTest {
     val api = FakeApi()
-    api.on("POST", "/v1/me/events", Answer.problem("temporarily-unavailable"))
+    api.on("POST", "/v1/me/events", Answer.problem("internal-server-error"))
     val harness = ViewHarness(this, api = api)
     viewQueued(harness)
     harness.passUntilReceived(1, "POST", "/v1/me/events")
@@ -62,7 +62,7 @@ class BackgroundSendTest : ApiTest() {
   @Test
   fun aCallThatIsRetriedStopsWhenTheClientSignsOut() = runClientTest {
     val api = FakeApi()
-    api.on("GET", "/v1/me/categories", Answer.problem("temporarily-unavailable"))
+    api.on("GET", "/v1/me/categories", Answer.problem("internal-server-error"))
     val client = makeClient(api)
     val call = async { runCatching { client.categories() } }
     settle()
@@ -84,7 +84,7 @@ class BackgroundSendTest : ApiTest() {
     var puts = 0
     api.on("PUT", "/v1/me/consent") {
       puts += 1
-      if (puts == 1) Answer.problem("temporarily-unavailable")
+      if (puts == 1) Answer.problem("internal-server-error")
       else Answer.ok("responses/replaceConsent.200")
     }
     val harness = ViewHarness(this, api = api)
@@ -106,7 +106,7 @@ class BackgroundSendTest : ApiTest() {
   @Test
   fun sendsPauseLongerAfterEachFailure() = runClientTest {
     val api = FakeApi()
-    api.on("PUT", "/v1/me/consent", Answer.problem("temporarily-unavailable"))
+    api.on("PUT", "/v1/me/consent", Answer.problem("internal-server-error"))
     val harness = ViewHarness(this, api = api)
     settle()
 
@@ -224,11 +224,12 @@ class BackgroundSendTest : ApiTest() {
       scheduler.runCurrent()
     }
     val api = FakeApi()
-    api.on("PUT", "/v1/me/consent", Answer.problem("temporarily-unavailable"))
+    api.on("PUT", "/v1/me/consent", Answer.problem("internal-server-error"))
     var client: VeraHubClient? =
       VeraHubClient(
         VeraHubEnvironment.custom("https://publisher-api.invalid"),
         "u-1",
+        setOf(BenefitKind.COUPON),
         Consent(analytics = true, personalisation = false),
         TokenCallback("t-1").callback,
         api,
